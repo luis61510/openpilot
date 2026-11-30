@@ -9,11 +9,11 @@ import time
 
 os.environ["GMMU"] = "0"
 
+from openpilot.common.file_chunker import get_manifest_path
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.helpers import chestnut_present
-from openpilot.common.file_chunker import get_manifest_path
 from openpilot.sunnypilot.modeld_v2.helpers import _artifact_fingerprint, cache_is_fresh, load_model, read_parts
 from openpilot.sunnypilot.models.helpers import get_selected_bundle, get_driving_model
 
