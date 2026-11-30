@@ -21,6 +21,8 @@ class TestChunkedPlainArtifact(OpenpilotTestCase):
       parts, extras = helpers.read_parts(path)
       self.assertEqual(parts, {})
       self.assertEqual(extras["marker"], "chunked-big-model")
+      loaded = helpers.load_compatible_model(path, cache=False)
+      self.assertEqual(loaded["marker"], "chunked-big-model")
 
   def test_chunk_cache_identity_tracks_each_chunk(self):
     with tempfile.TemporaryDirectory() as directory:
