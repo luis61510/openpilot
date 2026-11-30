@@ -11,6 +11,7 @@ import os
 import re
 import threading
 import time
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
@@ -363,7 +364,6 @@ class ModelManagerSP:
     if num_chunks == 0:
       raise ValueError("No chunks defined in artifact")
 
-    manifest_path = get_manifest_path(base_path)
     self._download_start_times[artifact.fileName] = time.monotonic()
 
     # Shared connection saves a TCP+TLS handshake per chunk.
@@ -430,8 +430,8 @@ class ModelManagerSP:
         manifest_path = get_manifest_path(full_path)
         manifest_valid = False
         try:
-          with open(manifest_path) as manifest:
-            manifest_valid = int(manifest.read().strip()) == num_chunks
+          manifest_contents = await asyncio.to_thread(Path(manifest_path).read_text)
+          manifest_valid = int(manifest_contents.strip()) == num_chunks
         except (OSError, ValueError):
           pass
         chunks_complete = len(valid_chunks) == num_chunks
@@ -461,12 +461,12 @@ class ModelManagerSP:
             for i in range(len(artifact.chunks)):
               if i not in valid_chunks:
                 chunk_path = get_chunk_name(full_path, i, len(artifact.chunks))
-                if os.path.isfile(chunk_path):
-                  os.remove(chunk_path)
+                if await asyncio.to_thread(os.path.isfile, chunk_path):
+                  await asyncio.to_thread(os.remove, chunk_path)
             # Hide any stale manifest while the chunk set is incomplete.
             manifest_path = get_manifest_path(full_path)
-            if os.path.isfile(manifest_path):
-              os.remove(manifest_path)
+            if await asyncio.to_thread(os.path.isfile, manifest_path):
+              await asyncio.to_thread(os.remove, manifest_path)
             await self._download_chunked(download_url, full_path, artifact, skip=valid_chunks)
             for i, chunk in enumerate(artifact.chunks):
               chunk_path = get_chunk_name(full_path, i, len(artifact.chunks))
