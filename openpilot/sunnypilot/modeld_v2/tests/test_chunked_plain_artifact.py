@@ -3,7 +3,7 @@ import struct
 import tempfile
 from unittest import mock
 
-from openpilot.common.file_chunker import chunk_file, get_chunk_targets, get_chunk_name
+from openpilot.common.file_chunker import chunk_file, get_chunk_name, get_chunk_targets
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.sunnypilot.modeld_v2 import helpers
 
