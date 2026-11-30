@@ -105,9 +105,45 @@ def write_bundle(path: str, parts: dict, extras: dict | None = None):
     file.writelines(blob.chunks)
 
 
+def _map_model_artifact(path: str) -> memoryview:
+  """Memory-map a model artifact, assembling chunk files only into a temporary file."""
+  if os.path.isfile(path):
+    with open(path, "rb") as file:
+      return memoryview(mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_COPY))
+
+  from openpilot.common.file_chunker import open_file_chunked
+  directory = os.path.dirname(path) or "."
+  fd, temporary_path = tempfile.mkstemp(prefix=".model-load-", suffix=".pkl", dir=directory)
+  try:
+    with os.fdopen(fd, "wb") as destination, open_file_chunked(path) as source:
+      shutil.copyfileobj(source, destination, 8 << 20)
+      destination.flush()
+      os.fsync(destination.fileno())
+    with open(temporary_path, "rb") as file:
+      data = memoryview(mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_COPY))
+    return data
+  finally:
+    with contextlib.suppress(FileNotFoundError):
+      os.unlink(temporary_path)
+
+
+def _artifact_fingerprint(path: str) -> tuple:
+  """Return a cache identity for either a contiguous artifact or its chunk set."""
+  if os.path.isfile(path):
+    paths = [path]
+  else:
+    from openpilot.common.file_chunker import get_chunk_name, get_manifest_path
+    manifest = get_manifest_path(path)
+    with open(manifest) as file:
+      count = int(file.read().strip())
+    if not 0 < count <= 1024:
+      raise ValueError(f"invalid model chunk count: {count}")
+    paths = [manifest, *(get_chunk_name(path, i, count) for i in range(count))]
+  return tuple((os.path.basename(item), stat.st_size, stat.st_mtime_ns) for item in paths for stat in (os.stat(item),))
+
+
 def read_parts(path: str) -> tuple[dict, dict]:
-  with open(path, "rb") as file:
-    data = memoryview(mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_COPY))
+  data = _map_model_artifact(path)
   if bytes(data[:len(MAGIC)]) != MAGIC:
     raise ValueError(f"{path} is not a plain tinygrad model, recompile it with compile_modeld.py")
   start = len(MAGIC) + 8 + struct.unpack_from("<Q", data, len(MAGIC))[0]
@@ -155,8 +191,7 @@ def _parts_digest(parts: dict) -> str:
 
 
 def _cache_key(path: str, device_map: dict | None, extra: str = "") -> bytes:
-  stat = os.stat(path)
-  return json.dumps({"format": MAGIC.decode(), "tinygrad": tinygrad_identity(), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns,
+  return json.dumps({"format": MAGIC.decode(), "tinygrad": tinygrad_identity(), "artifact": _artifact_fingerprint(path),
                      "extra": extra, "device_map": sorted((device_map or {}).items()),
                      "env": [os.environ.get(name, "") for name in RUNTIME_ENVIRONMENT]}).encode()
 
@@ -169,7 +204,7 @@ def cache_is_fresh(path: str, device_map: dict | None = None) -> bool: # entry p
   try:
     with open(f"{path}.cache", "rb") as file:
       return _cache_header_matches(file, path, device_map)
-  except (OSError, struct.error):
+  except (OSError, ValueError, struct.error):
     return False
 
 
@@ -447,9 +482,10 @@ def dump_oob(obj, f):
 
 def is_plain_artifact(path: str) -> bool:
   try:
-    with open(path, "rb") as file:
+    from openpilot.common.file_chunker import open_file_chunked
+    with open_file_chunked(path) as file:
       return file.read(len(MAGIC)) == MAGIC
-  except OSError:
+  except (OSError, ValueError):
     return False
 
 
