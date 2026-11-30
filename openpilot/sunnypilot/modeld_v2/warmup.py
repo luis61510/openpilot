@@ -80,7 +80,9 @@ def main():
         continue
 
       try:
-        _, extras = read_parts(path)
+        parts, extras = read_parts(path)
+        # Drop the parent-process mmap before the worker creates its own mapping.
+        del parts
       except (OSError, ValueError, KeyError, EOFError) as e:
         # Legacy OOB models are loaded by load_compatible_model and have no
         # plain-artifact cache to warm.
