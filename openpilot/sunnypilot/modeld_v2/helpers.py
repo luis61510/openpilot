@@ -115,7 +115,9 @@ def _map_model_artifact(path: str) -> memoryview:
   directory = os.path.dirname(path) or "."
   required_bytes = sum(size for _, size, _ in _artifact_fingerprint(path))
   if shutil.disk_usage(directory).free < required_bytes + (256 << 20):
-    raise OSError(f"insufficient free space to map chunked model {path}: need {required_bytes + (256 << 20)} bytes including reserve")
+    required_with_reserve = required_bytes + (256 << 20)
+    raise OSError(f"insufficient free space to map chunked model {path}: "
+                  f"need {required_with_reserve} bytes including reserve")
   fd, temporary_path = tempfile.mkstemp(prefix=".model-load-", suffix=".pkl", dir=directory)
   try:
     with os.fdopen(fd, "wb") as destination, open_file_chunked(path) as source:
