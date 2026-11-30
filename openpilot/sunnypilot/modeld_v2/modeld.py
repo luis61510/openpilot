@@ -313,6 +313,7 @@ def main(demo=False):
   params = Params()
   params.put_bool("ChestnutLoading", CHESTNUT)
   params.remove("ChestnutActive")
+  params.remove("ChestnutLoadError")
 
   # visionipc clients
   while True:
@@ -368,6 +369,8 @@ def main(demo=False):
         chestnut_initial_load_timed_out = True
         initial_big_loader = loader
         initial_big_load_result = big_load_result
+        error = f"GPU model initialization exceeded {BIG_MODEL_TIMEOUT}s; loader remains isolated and no second AMD loader will be started"
+        params.put("ChestnutLoadError", error.encode())
         cloudlog.error("chestnut load timed out after %ss; keeping small model available and not starting another GPU loader",
                        BIG_MODEL_TIMEOUT)
         break
@@ -384,6 +387,10 @@ def main(demo=False):
         time.sleep(1.0)
 
     params.put_bool("ChestnutActive", model is not None)
+    if model is not None:
+      params.remove("ChestnutLoadError")
+    elif CHESTNUT and not chestnut_initial_load_timed_out:
+      params.put("ChestnutLoadError", b"GPU model initialization failed after retry")
 
   small_model = ModelState(cam_w=vipc_client_main.width, cam_h=vipc_client_main.height, chestnut=False) if model is None or CHESTNUT else None
   if model is None:
@@ -501,7 +508,13 @@ def main(demo=False):
       if chestnut_recovery_thread is not None:
         if chestnut_recovery_thread.is_alive():
           if not chestnut_recovery_timed_out and now - chestnut_recovery_started > BIG_MODEL_TIMEOUT:
-            cloudlog.error("chestnut recovery load timed out; waiting for loader to exit and disabling further retries")
+            # Python threads cannot be force-killed safely. Clear the public state now,
+            # disable retries, and quarantine the worker until it exits.
+            error = f"GPU model recovery exceeded {BIG_MODEL_TIMEOUT}s; AMD loader quarantined, small model remains active"
+            params.put("ChestnutLoadError", error.encode())
+            params.put_bool("ChestnutLoading", False)
+            params.put_bool("ChestnutActive", False)
+            cloudlog.error("chestnut recovery load timed out; loading state cleared, waiting for loader exit and disabling retries")
             chestnut_recovery_timed_out = True
         else:
           chestnut_recovery_thread = None
@@ -527,6 +540,7 @@ def main(demo=False):
         long_delay = CP.longitudinalActuatorDelay + model.LONG_SMOOTH_SECONDS
         params.put_bool("ChestnutActive", True)
         params.put_bool("ChestnutLoading", False)
+        params.remove("ChestnutLoadError")
         if chestnut_state is not None:
           chestnut_state.big = True
         run_count = 0
@@ -538,6 +552,7 @@ def main(demo=False):
         chestnut_recovery_result = {}
         chestnut_recovery_started = now
         params.put_bool("ChestnutLoading", True)
+        params.remove("ChestnutLoadError")
 
         def recover_chestnut():
           try:
@@ -546,6 +561,7 @@ def main(demo=False):
               cam_w=vipc_client_main.width, cam_h=vipc_client_main.height, chestnut=True)
           except Exception as e:
             chestnut_recovery_result["error"] = repr(e)
+            params.put("ChestnutLoadError", repr(e).encode())
             cloudlog.exception("chestnut runtime recovery load failed")
 
         chestnut_recovery_thread = threading.Thread(
