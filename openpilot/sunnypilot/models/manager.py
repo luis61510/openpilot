@@ -43,14 +43,12 @@ SPEED_SMOOTHING = 0.7
 
 
 def _download_urls(url: str) -> list[str]:
-  """Try the canonical Hugging Face URL first, then its hf-mirror.com equivalent."""
-  urls = [url]
+  """Prefer hf-mirror.com, then fall back to the canonical Hugging Face URL."""
   parsed = urlsplit(url)
   if parsed.scheme == "https" and parsed.hostname == "huggingface.co":
     mirror_url = parsed._replace(netloc="hf-mirror.com").geturl()
-    if mirror_url != url:
-      urls.append(mirror_url)
-  return urls
+    return [mirror_url, url] if mirror_url != url else [url]
+  return [url]
 
 
 def _write_chunk_manifest(base_path: str, num_chunks: int) -> None:
