@@ -14,6 +14,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
+from openpilot.common.file_chunker import get_manifest_path
+
 import requests
 from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
@@ -42,6 +44,14 @@ NO_COMPRESSION = {"Accept-Encoding": "identity"}
 SPEED_SMOOTHING = 0.7
 
 
+def _remove_file(path: str) -> None:
+  """Remove a downloaded artifact if it exists."""
+  try:
+    os.remove(path)
+  except FileNotFoundError:
+    pass
+
+
 def _download_urls(url: str) -> list[str]:
   """Try the canonical Hugging Face URL first, then its hf-mirror.com equivalent."""
   urls = [url]
@@ -55,8 +65,6 @@ def _download_urls(url: str) -> list[str]:
 
 def _write_chunk_manifest(base_path: str, num_chunks: int) -> None:
   """Atomically publish a manifest after every chunk has passed integrity checks."""
-  from openpilot.common.file_chunker import get_manifest_path
-
   manifest_path = get_manifest_path(base_path)
   temporary_path = f"{manifest_path}.tmp"
   try:
