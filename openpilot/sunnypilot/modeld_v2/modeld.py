@@ -11,7 +11,7 @@ os.environ['GMMU'] = '0'
 import numpy as np
 import threading
 import time
-from typing import Callable
+from collections.abc import Callable
 from setproctitle import setproctitle
 
 import openpilot.cereal.messaging as messaging
@@ -352,7 +352,7 @@ def main(demo=False):
     for attempt in range(1, max_big_model_attempts + 1):
       big_load_result = {}
 
-      def load_big(result):
+      def load_big(result, attempt=attempt):
         try:
           _wait_for_chestnut()
           result["model"] = ModelState(cam_w=vipc_client_main.width, cam_h=vipc_client_main.height, chestnut=True)
@@ -541,13 +541,13 @@ def main(demo=False):
         chestnut_recovery_started = now
         params.put_bool("ChestnutLoading", True)
 
-        def recover_chestnut():
+        def recover_chestnut(result=chestnut_recovery_result):
           try:
             _wait_for_chestnut()
-            chestnut_recovery_result["model"] = ModelState(
+            result["model"] = ModelState(
               cam_w=vipc_client_main.width, cam_h=vipc_client_main.height, chestnut=True)
           except Exception as e:
-            chestnut_recovery_result["error"] = repr(e)
+            result["error"] = repr(e)
             cloudlog.exception("chestnut runtime recovery load failed")
 
         chestnut_recovery_thread = threading.Thread(
