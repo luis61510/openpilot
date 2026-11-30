@@ -11,6 +11,7 @@ os.environ['GMMU'] = '0'
 import numpy as np
 import threading
 import time
+from typing import Callable
 from setproctitle import setproctitle
 
 import openpilot.cereal.messaging as messaging
