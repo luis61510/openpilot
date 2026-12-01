@@ -27,6 +27,7 @@ from msgq.visionipc import VisionIpcClient, VisionBuf
 from opendbc.car.car_helpers import get_demo_car_params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
+from openpilot.selfdrive.modeld.model_status import set_model_load_error, set_model_load_ready, set_model_load_stage
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
@@ -121,6 +122,8 @@ class ModelState(ModelStateBase):
 
   def __init__(self, cam_w: int, cam_h: int, chestnut: bool = False):
     ModelStateBase.__init__(self)
+    self._load_params = Params()
+    set_model_load_stage(self._load_params, "MODEL LOAD")
 
     env_pkl = os.environ.get('COMBINED_MODEL_PKL')
     if env_pkl and os.path.exists(env_pkl):
@@ -158,11 +161,13 @@ class ModelState(ModelStateBase):
 
   def _init_combined(self, pkl_path, cam_w, cam_h, bundle):
     cloudlog.warning(f"loading combined pkl: {pkl_path}")
+    set_model_load_stage(self._load_params, "MODEL LOAD")
     jits = load_compatible_model(pkl_path, extend=fused_with_warp(cam_w, cam_h, self.chestnut))
 
     metadata = jits['metadata']
     self.WARP_DEV = metadata.get('warp_dev', 'QCOM') if COMMA_HARDWARE else 'CPU'
     self.DEV = ('AMD' if self.chestnut else 'QCOM') if COMMA_HARDWARE else 'CPU'
+    set_model_load_stage(self._load_params, "GPU INIT")
     self.QUEUE_DEV = self.DEV
     self.adapter = get_model_adapter(jits, cam_w, cam_h, self.DEV, self.QUEUE_DEV, self.WARP_DEV, self.chestnut)
     self.vision_output_slices = self.adapter.vision_output_slices
@@ -190,7 +195,9 @@ class ModelState(ModelStateBase):
 
   def warmup(self) -> None:
     dummy_frames, transforms, dummy_inputs = self.adapter.get_dummy_inputs()
+    set_model_load_stage(self._load_params, "GPU COMPILE")
     self.run(dummy_frames, transforms, dummy_inputs)
+    set_model_load_stage(self._load_params, "WARMUP")
     self.adapter.reset_warmup_buffers()
     self.prev_desire[:] = 0
 
@@ -317,6 +324,7 @@ def main(demo=False):
     AMDDevice.wait_timeout_ms = 3000
 
   params = Params()
+  set_model_load_stage(params, "MODEL LOAD")
   params.put_bool("ChestnutLoading", CHESTNUT)
   params.remove("ChestnutActive")
 
@@ -363,6 +371,7 @@ def main(demo=False):
           result["model"] = ModelState(cam_w=vipc_client_main.width, cam_h=vipc_client_main.height, chestnut=True)
         except Exception as e:
           result["error"] = repr(e)
+          set_model_load_error(params, params.get("ModelLoadStage") or "GPU INIT")
           cloudlog.exception("chestnut load failed (attempt %d)", attempt)
 
       loader = threading.Thread(target=load_big, args=(big_load_result,), daemon=True,
@@ -403,6 +412,8 @@ def main(demo=False):
   # Keep model initialization off the real-time scheduling path. Set priority
   # only after the selected model and its warmup have completed successfully.
   config_realtime_process(7, 54)
+
+  set_model_load_stage(params, "INFERENCE CHECK")
 
   # messaging
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelDataV2SP"] + (["chestnutGpuState"] if CHESTNUT else [])
@@ -621,6 +632,7 @@ def main(demo=False):
                        run_count % round(model.constants.MODEL_FREQ / SERVICE_LIST['chestnutGpuState'].frequency) == 0)
       model_output = model.run(bufs, transforms, inputs, chestnut_state.send if send_chestnut else None)
     except Exception:
+      set_model_load_error(params, "INFERENCE RUN")
       if not model.chestnut:
         raise
       cloudlog.exception("big model failed, fall back to small")
@@ -688,6 +700,11 @@ def main(demo=False):
       pm.send('drivingModelData', drivingdata_send)
       pm.send('cameraOdometry', posenet_send)
       pm.send('modelDataV2SP', mdv2sp_send)
+      if params.get("ModelLoadStatus") != "READY":
+        params.put("ModelLoadStage", "INFERENCE RUN")
+        params.put("ModelLoadStageIndex", 6)
+        params.put("ModelLoadStageStart", time.monotonic())
+        set_model_load_ready(params)
     last_vipc_frame_id = meta_main.frame_id
 
 if __name__ == "__main__":
@@ -700,5 +717,10 @@ if __name__ == "__main__":
   except KeyboardInterrupt:
     cloudlog.warning(f"child {PROCESS_NAME} got SIGINT")
   except Exception:
+    try:
+      params = Params()
+      set_model_load_error(params, params.get("ModelLoadStage") or "MODEL LOAD")
+    except Exception:
+      pass
     cloudlog.exception("modeld exception")
     raise
