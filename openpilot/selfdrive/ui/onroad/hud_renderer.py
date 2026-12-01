@@ -1,3 +1,4 @@
+import time
 import pyray as rl
 from dataclasses import dataclass
 from openpilot.common.constants import CV
@@ -120,6 +121,58 @@ class HudRenderer(Widget):
     button_x = rect.x + rect.width - UI_CONFIG.border_size - UI_CONFIG.button_size
     button_y = rect.y + UI_CONFIG.border_size
     self._exp_button.render(rl.Rectangle(button_x, button_y, UI_CONFIG.button_size, UI_CONFIG.button_size))
+    self._draw_model_loading_status(rect)
+
+  def _draw_model_loading_status(self, rect: rl.Rectangle) -> None:
+    now = time.monotonic()
+    error_active = ui_state.model_load_error_until > now
+    if not error_active and ui_state.model_load_status != "LOADING":
+      return
+
+    stage = ui_state.model_load_error_stage if error_active else ui_state.model_load_stage
+    stage_labels = {
+      "MODEL LOAD": "LOAD",
+      "GPU INIT": "INIT",
+      "GPU COMPILE": "COMPILE",
+      "WARMUP": "WARMUP",
+      "INFERENCE CHECK": "CHECK",
+      "INFERENCE RUN": "RUN",
+    }
+    stage_label = stage_labels.get(stage, "LOAD")
+    raw_stage_index = ui_state.model_load_error_stage_index if error_active else ui_state.model_load_stage_index
+    stage_index = max(1, min(6, int(raw_stage_index or 1)))
+    inference_status = "FAIL" if error_active else ui_state.model_inference_status
+    if error_active:
+      elapsed = max(0.0, now - ui_state.model_load_error_stage_started)
+    else:
+      elapsed = max(0.0, now - ui_state.model_load_stage_started)
+    elapsed_text = f"{int(elapsed) // 60:02d}:{int(elapsed) % 60:02d}"
+
+    panel_width = 260
+    panel_height = 300
+    panel_x = rect.x + 24
+    panel_y = rect.y + (rect.height - panel_height) / 2
+    panel = rl.Rectangle(panel_x, panel_y, panel_width, panel_height)
+    text_color = rl.Color(255, 65, 65, 255) if error_active else rl.WHITE
+    status_color = text_color if error_active else rl.Color(245, 185, 66, 255)
+    background = rl.Color(24, 27, 32, 218) if error_active else rl.Color(18, 22, 27, 190)
+    rl.draw_rectangle_rounded(panel, 0.12, 8, background)
+
+    stage_font_size = 44 if error_active else 36
+    value_font_size = 50 if error_active else 42
+    status_font_size = 44 if error_active else 36
+    center_x = panel_x + panel_width / 2
+
+    def draw_centered(text: str, y: float, font_size: int, color: rl.Color) -> None:
+      text_size = measure_text_cached(self._font_bold, text, font_size)
+      rl.draw_text_ex(self._font_bold, text,
+                      rl.Vector2(center_x - text_size.x / 2, y),
+                      font_size, 0, color)
+
+    draw_centered(stage_label, panel_y + 38, stage_font_size, text_color)
+    draw_centered(f"{stage_index:02d}/06", panel_y + 122, value_font_size, text_color)
+    draw_centered(elapsed_text, panel_y + 180, value_font_size, text_color)
+    draw_centered(inference_status, panel_y + 238, status_font_size, status_color)
 
   def user_interacting(self) -> bool:
     return self._exp_button.is_pressed
