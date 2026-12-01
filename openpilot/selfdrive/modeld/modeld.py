@@ -25,6 +25,7 @@ from msgq.visionipc import VisionIpcClient, VisionBuf
 from opendbc.car.car_helpers import get_demo_car_params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
+from openpilot.selfdrive.modeld.model_status import set_model_load_error, set_model_load_ready, set_model_load_stage
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
@@ -46,6 +47,7 @@ SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 LAT_SMOOTH_SECONDS = 0.0
 LONG_SMOOTH_SECONDS = 0.3
 MIN_LAT_CONTROL_SPEED = 0.3
+
 BIG_MODEL_TIMEOUT = 60
 
 
@@ -226,12 +228,13 @@ class ModelState(ModelStateBase):
 
 
 def main(demo=False):
+  params = Params()
+  set_model_load_stage(params, "MODEL LOAD")
   cloudlog.warning("modeld init")
 
   CHESTNUT = chestnut_present() and chestnut_compiled()
   if CHESTNUT:
     os.environ['HCQDEV_WAIT_TIMEOUT_MS'] = '3000'
-  params = Params()
   params.put_bool("ChestnutLoading", CHESTNUT)
   params.remove("ChestnutActive")
 
@@ -268,10 +271,14 @@ def main(demo=False):
     def load_big():
       nonlocal big_model
       try:
+        set_model_load_stage(params, "GPU INIT")
         m = ModelState(vipc_client_main.width, vipc_client_main.height, True)
+        set_model_load_stage(params, "GPU COMPILE")
         m.warmup()
+        set_model_load_stage(params, "WARMUP")
         big_model = m
       except Exception:
+        set_model_load_error(params)
         cloudlog.exception("big model load failed")
     loader = threading.Thread(target=load_big, daemon=True)
     loader.start()
@@ -279,10 +286,15 @@ def main(demo=False):
     model = big_model
     params.put_bool("ChestnutActive", model is not None)
 
-  small_model = ModelState(vipc_client_main.width, vipc_client_main.height, False) if model is None or CHESTNUT else None
-  if model is None:
-    model = small_model
+  if model is None or CHESTNUT:
+    set_model_load_stage(params, "GPU INIT")
+    small_model = ModelState(vipc_client_main.width, vipc_client_main.height, False)
+    model = small_model if model is None else model
+  else:
+    small_model = None
   assert model is not None
+  if not CHESTNUT:
+    set_model_load_stage(params, "GPU COMPILE")
   params.put_bool("ChestnutLoading", False)
   cloudlog.warning(f"models loaded in {time.monotonic() - st:.1f}s, modeld starting")
 
@@ -292,7 +304,6 @@ def main(demo=False):
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState", "carControl", "lateralDelay"])
 
   publish_state = PublishState()
-  params = Params()
   chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
 
   # setup filter to track dropped frames
@@ -403,10 +414,13 @@ def main(demo=False):
 
     mt1 = time.perf_counter()
     try:
+      if run_count == 1 and not CHESTNUT:
+        set_model_load_stage(params, "GPU COMPILE")
       send_chestnut = (chestnut_state is not None and
                        run_count % round(ModelConstants.MODEL_RUN_FREQ / SERVICE_LIST['chestnutGpuState'].frequency) == 0)
       model_output = model.run(bufs, transforms, inputs, chestnut_state.send if send_chestnut else None)
     except Exception:
+      set_model_load_error(params, "INFERENCE RUN")
       if not params.get_bool("ChestnutActive"):
         raise
       # fallback to small model
@@ -422,6 +436,8 @@ def main(demo=False):
     model_execution_time = mt2 - mt1
 
     if model_output is not None:
+      if params.get("ModelLoadStatus") != "READY":
+        set_model_load_stage(params, "INFERENCE CHECK")
       modelv2_send = messaging.new_message('modelV2')
       drivingdata_send = messaging.new_message('drivingModelData')
       posenet_send = messaging.new_message('cameraOdometry')
@@ -451,6 +467,11 @@ def main(demo=False):
       pm.send('drivingModelData', drivingdata_send)
       pm.send('cameraOdometry', posenet_send)
       pm.send('modelDataV2SP', mdv2sp_send)
+      if params.get("ModelLoadStatus") != "READY":
+        params.put("ModelLoadStage", "INFERENCE RUN")
+        params.put("ModelLoadStageIndex", MODEL_LOAD_STAGES["INFERENCE RUN"])
+        params.put("ModelLoadStageStart", time.monotonic())
+        set_model_load_ready(params)
     last_vipc_frame_id = meta_main.frame_id
 
 if __name__ == "__main__":
@@ -462,3 +483,9 @@ if __name__ == "__main__":
     main(demo=args.demo)
   except KeyboardInterrupt:
     cloudlog.warning("got SIGINT")
+  except Exception:
+    try:
+      set_model_load_error(Params())
+    except Exception:
+      cloudlog.exception("failed to publish model loading error state")
+    raise
