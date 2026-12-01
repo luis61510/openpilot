@@ -1,4 +1,5 @@
 import math
+import time
 import pyray as rl
 from dataclasses import dataclass
 from openpilot.common.constants import CV
@@ -187,8 +188,79 @@ class HudRenderer(Widget):
 
     self._draw_model_source(rect)
     self._draw_chestnut_telemetry(rect)
+    self._draw_model_loading_status(rect)
 
     self._draw_steering_wheel(rect)
+
+  def _draw_model_loading_status(self, rect: rl.Rectangle) -> None:
+    """Render a centered 2x2 model-loading status panel."""
+    now = time.monotonic()
+    error_active = ui_state.model_load_error_until > now
+    if not error_active and ui_state.model_load_status != "LOADING":
+      return
+
+    stage = ui_state.model_load_error_stage if error_active else ui_state.model_load_stage
+    stage_labels = {
+      "MODEL LOAD": "LOAD",
+      "GPU INIT": "INIT",
+      "GPU COMPILE": "COMPILE",
+      "WARMUP": "WARMUP",
+      "INFERENCE CHECK": "CHECK",
+      "INFERENCE RUN": "RUN",
+    }
+    stage_label = stage_labels.get(stage, "LOAD")
+    raw_stage_index = ui_state.model_load_error_stage_index if error_active else ui_state.model_load_stage_index
+    stage_index = max(1, min(6, int(raw_stage_index or 1)))
+    inference_status = "FAIL" if error_active else ui_state.model_inference_status
+    stage_started = ui_state.model_load_error_stage_started if error_active else ui_state.model_load_stage_started
+    elapsed = max(0.0, now - stage_started)
+    elapsed_text = f"{int(elapsed) // 60:02d}:{int(elapsed) % 60:02d}"
+
+    # Keep the complete panel centered in both axes, independent of screen size.
+    panel_width = min(680, rect.width - 48)
+    panel_height = 300
+    panel_x = rect.x + (rect.width - panel_width) / 2
+    panel_y = rect.y + (rect.height - panel_height) / 2
+    panel = rl.Rectangle(panel_x, panel_y, panel_width, panel_height)
+
+    text_color = rl.Color(255, 75, 75, 255) if error_active else rl.WHITE
+    label_color = rl.Color(190, 198, 208, 255)
+    status_color = text_color if error_active else rl.Color(245, 190, 65, 255)
+    background = rl.Color(24, 27, 32, 226) if error_active else rl.Color(18, 22, 27, 210)
+    divider_color = rl.Color(115, 125, 138, 105)
+    rl.draw_rectangle_rounded(panel, 0.10, 8, background)
+
+    cell_width = panel_width / 2
+    cell_height = panel_height / 2
+    rl.draw_line(int(panel_x + cell_width), int(panel_y + 22),
+                 int(panel_x + cell_width), int(panel_y + panel_height - 22), divider_color)
+    rl.draw_line(int(panel_x + 22), int(panel_y + cell_height),
+                 int(panel_x + panel_width - 22), int(panel_y + cell_height), divider_color)
+
+    items = (
+      ("STAGE", stage_label, text_color),
+      ("PROGRESS", f"{stage_index:02d}/06", text_color),
+      ("ELAPSED", elapsed_text, text_color),
+      ("INFERENCE", inference_status, status_color),
+    )
+
+    label_font_size = 25
+    value_font_size = 54 if not error_active else 52
+    for index, (label, value, value_color) in enumerate(items):
+      col = index % 2
+      row = index // 2
+      center_x = panel_x + col * cell_width + cell_width / 2
+      cell_top = panel_y + row * cell_height
+      label_size = measure_text_cached(self._font_medium, label, label_font_size)
+      value_size = measure_text_cached(self._font_bold, value, value_font_size)
+      label_y = cell_top + 28
+      value_y = cell_top + 72
+      rl.draw_text_ex(self._font_medium, label,
+                      rl.Vector2(center_x - label_size.x / 2, label_y),
+                      label_font_size, 0, label_color)
+      rl.draw_text_ex(self._font_bold, value,
+                      rl.Vector2(center_x - value_size.x / 2, value_y),
+                      value_font_size, 0, value_color)
 
   def _draw_chestnut_telemetry(self, rect: rl.Rectangle) -> None:
     """Show four Chestnut eGPU metrics, highlighting threshold exceedances in red."""
