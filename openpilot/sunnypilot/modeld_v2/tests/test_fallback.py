@@ -37,9 +37,11 @@ class TestFallback(OpenpilotTestCase):
     vision = SimpleNamespace(type=ModelManager.Model.Type.vision, artifact=SimpleNamespace(fileName="vision.pkl"))
     policy = SimpleNamespace(type=ModelManager.Model.Type.policy, artifact=SimpleNamespace(fileName="policy.pkl"))
     driving = SimpleNamespace(type=ModelManager.Model.Type.supercombo, artifact=SimpleNamespace(fileName="driving.pkl"))
+    chunked = SimpleNamespace(type=ModelManager.Model.Type.chunked, artifact=SimpleNamespace(fileName="chunked.pkl"))
     bundle = SimpleNamespace(models=[vision, policy, driving])
 
     assert get_driving_model(bundle) is driving
+    assert get_driving_model(SimpleNamespace(models=[vision, chunked])) is chunked
     assert get_driving_model(SimpleNamespace(models=[vision, policy])) is None
     assert get_driving_model(None) is None
 

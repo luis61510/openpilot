@@ -24,7 +24,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.common.file_chunker import get_chunk_name, get_manifest_path
 from openpilot.selfdrive.test.helpers import http_server_context
 from openpilot.sunnypilot.models import manager as manager_module
-from openpilot.sunnypilot.models.fetcher import ModelFetcher, get_cached_bundles
+from openpilot.sunnypilot.models.fetcher import ModelFetcher, ModelParser, get_cached_bundles
 from openpilot.sunnypilot.models import helpers
 from openpilot.sunnypilot.models.helpers import (get_active_bundle, get_active_source, get_selected_bundle,
                                                   resolve_bundle_by_ref, validate_active_bundles)
@@ -473,7 +473,7 @@ def manifest_bundle(short_name: str, ref: str, index: int = 0, is_big: bool = Fa
     "minimum_selector_version": str(helpers.REQUIRED_JSON_VERSION),
     "ref": ref,
     "models": [{
-      "type": "supercombo",
+      "type": "chunked",
       "artifact": {
         "file_name": f"{short_name}.pkl",
         "download_uri": {"url": f"https://example.com/{short_name}.pkl", "sha256": "s"},
@@ -515,6 +515,12 @@ class TestModelFetcherSources(OpenpilotTestCase):
     fetcher = ModelFetcher(params)
     assert [bundle.ref for bundle in fetcher.get_bundles_for_source("qcom")] == ["aaa"]
     assert [bundle.ref for bundle in fetcher.get_bundles_for_source("chestnut")] == ["bbb"]
+
+  def test_parsed_bundle_exposes_chunked_driving_model(self):
+    """Current catalogs declare the driving model as `chunked`; it must resolve."""
+    parsed = ModelParser.parse_models({"bundles": [manifest_bundle("op", "op-ref")]})
+    assert len(parsed) == 1
+    assert helpers.get_driving_model(parsed[0]) is parsed[0].models[0]
 
   def test_get_bundles_for_source_unknown(self):
     assert ModelFetcher(mock.MagicMock()).get_bundles_for_source("bogus") == []
@@ -848,6 +854,15 @@ class TestLiveModelManifest(OpenpilotTestCase):
 
 
 class TestModelDownloadUrls(unittest.TestCase):
+  def test_remove_file_cleans_up_failed_artifact(self):
+    with tempfile.TemporaryDirectory() as directory:
+      path = os.path.join(directory, "corrupt.pkl")
+      with open(path, "wb") as file:
+        file.write(b"corrupt")
+      manager_module._remove_file(path)
+      assert not os.path.exists(path)
+      manager_module._remove_file(path)  # already gone must not raise
+
   def test_huggingface_url_prefers_mirror_and_keeps_fallback(self):
     url = "https://huggingface.co/owner/repo/resolve/main/model.pkl?download=true"
     self.assertEqual(

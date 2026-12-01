@@ -9,11 +9,12 @@ import time
 
 os.environ["GMMU"] = "0"
 
+from openpilot.common.file_chunker import get_manifest_path
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.helpers import chestnut_present
-from openpilot.sunnypilot.modeld_v2.helpers import cache_is_fresh, load_model, read_parts
+from openpilot.sunnypilot.modeld_v2.helpers import _artifact_fingerprint, cache_is_fresh, load_model, read_parts
 from openpilot.sunnypilot.models.helpers import get_selected_bundle, get_driving_model
 
 WARMUP_TIMEOUT = 120
@@ -67,15 +68,21 @@ def main():
       driving_model = get_driving_model(bundle)
       path = os.path.join(Paths.model_root(), driving_model.artifact.fileName) if driving_model else ""
 
-      if not path or not os.path.isfile(path) or cache_is_fresh(path):
+      if not path or not (os.path.isfile(path) or os.path.isfile(get_manifest_path(path))) or cache_is_fresh(path):
         continue
 
-      attempt = (source, path, os.stat(path).st_mtime_ns)
+      try:
+        attempt = (source, path, _artifact_fingerprint(path))
+      except (OSError, ValueError):
+        cloudlog.warning("model artifact is incomplete; skipping %s warmup: %s", source, path)
+        continue
       if attempt in failed | native:
         continue
 
       try:
-        _, extras = read_parts(path)
+        parts, extras = read_parts(path)
+        # Drop the parent-process mmap before the worker creates its own mapping.
+        del parts
       except (OSError, ValueError, KeyError, EOFError) as e:
         # Legacy OOB models are loaded by load_compatible_model and have no
         # plain-artifact cache to warm.

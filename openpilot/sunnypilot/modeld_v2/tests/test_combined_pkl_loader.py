@@ -53,6 +53,21 @@ class TestFindDrivingPkl(OpenpilotTestCase):
     assert result is not None
     assert 'driving_fof_tinygrad.pkl' in result
 
+  def test_finds_catalog_style_chunked_driving_artifact(self, tmp_path, monkeypatch):
+    """v20+ catalogs declare the driving artifact as `chunked`, not `supercombo`."""
+    from types import SimpleNamespace
+    (tmp_path / 'driving_op_model_tinygrad.pkl').write_bytes(b'fake')
+    from openpilot.common.hardware import hw
+    monkeypatch.setattr(hw.Paths, 'model_root', staticmethod(lambda: str(tmp_path)))
+
+    vision = SimpleNamespace(type=helpers.ModelManager.Model.Type.vision,
+                             artifact=SimpleNamespace(fileName='vision.pkl'))
+    driving = SimpleNamespace(type=helpers.ModelManager.Model.Type.chunked,
+                              artifact=SimpleNamespace(fileName='driving_op_model_tinygrad.pkl'))
+    result = _find_driving_pkl(SimpleNamespace(models=[vision, driving]))
+    assert result is not None
+    assert 'driving_op_model_tinygrad.pkl' in result
+
 
 # Init — assertion guard
 

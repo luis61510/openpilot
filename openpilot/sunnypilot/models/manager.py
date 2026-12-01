@@ -128,6 +128,14 @@ def _remove_download_state(path: str) -> None:
       os.remove(stale)
 
 
+def _remove_file(path: str) -> None:
+  """Remove a downloaded artifact if it exists."""
+  try:
+    os.remove(path)
+  except FileNotFoundError:
+    pass
+
+
 def _prepare_target(path: str, layout: dict) -> set[int]:
   total = layout["total"]
   try:

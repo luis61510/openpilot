@@ -247,11 +247,23 @@ def get_active_model_runner(params: Params | None = None, force_check: bool = Fa
   return runner_type
 
 
+# Catalogs v20+ publish each combined driving model as one `chunked` artifact;
+# older catalogs declared the same model as `supercombo`. Both carry the driving
+# model, so both must be accepted. Navigation/vision/policy models do not.
+DRIVING_MODEL_TYPES = (
+  ModelManager.Model.Type.supercombo,
+  ModelManager.Model.Type.chunked,
+)
+
+
 def get_driving_model(bundle):
   """Return the bundle's driving model by declared type, never by list position."""
   if bundle is None:
     return None
-  return next((model for model in bundle.models if model.type == ModelManager.Model.Type.supercombo), None)
+  for model_type in DRIVING_MODEL_TYPES:
+    if (model := next((model for model in bundle.models if model.type == model_type), None)) is not None:
+      return model
+  return None
 
 
 def _get_model():

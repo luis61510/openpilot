@@ -67,7 +67,13 @@ def _find_driving_pkl(bundle):
 
   driving_model = get_driving_model(bundle)
   if driving_model is None:
-    cloudlog.error("model bundle contains no supercombo driving model")
+    # Catalogs before v20 list multiple artifacts without a driving model type.
+    # Keep upstream's positional lookup, but only for an artifact actually on disk.
+    driving_model = next((model for model in bundle.models
+                          if getattr(model.artifact, "fileName", None)
+                          and _pkl_exists(os.path.join(model_root, model.artifact.fileName))), None)
+  if driving_model is None:
+    cloudlog.error("model bundle contains no driving model artifact")
     return None
   pkl_path = os.path.join(model_root, driving_model.artifact.fileName)
   if _pkl_exists(pkl_path):
@@ -401,7 +407,8 @@ def main(demo=False):
   # messaging
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelDataV2SP"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
-  sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",\n                  "carControl", "controlsState", "lateralDelay"])
+  sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
+                  "carControl", "controlsState", "lateralDelay"])
 
   publish_state = PublishState()
   chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
