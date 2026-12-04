@@ -7,7 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 import numpy as np
 
 import pyray as rl
-from openpilot.common.constants import CV
+from opendbc.car.structs import car
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -60,31 +60,11 @@ class ChevronMetrics:
 
   @staticmethod
   def _build_text_lines(d_rel: float, v_rel: float, v_ego: float) -> list[str]:
-    """Build text lines based on chevron info setting"""
-    text_lines = []
-
-    # Distance
-    if ui_state.chevron_metrics == ChevronOptions.DISTANCE_ONLY or ui_state.chevron_metrics == ChevronOptions.ALL:
-      val = max(0.0, d_rel)
-      unit = "m" if ui_state.is_metric else "ft"
-      if not ui_state.is_metric:
-        val *= 3.28084
-      text_lines.append(f"{val:.0f} {unit}")
-
-    # Speed
-    if ui_state.chevron_metrics == ChevronOptions.SPEED_ONLY or ui_state.chevron_metrics == ChevronOptions.ALL:
-      multiplier = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
-      val = max(0.0, (v_rel + v_ego) * multiplier)
-      unit = "km/h" if ui_state.is_metric else "mph"
-      text_lines.append(f"{val:.0f} {unit}")
-
-    # Time to collision
-    if ui_state.chevron_metrics == ChevronOptions.TTC_ONLY or ui_state.chevron_metrics == ChevronOptions.ALL:
-      val = (d_rel / v_ego) if (d_rel > 0 and v_ego > 0) else 0.0
-      ttc_text = f"{val:.1f} s" if (0 < val < 200) else "---"
-      text_lines.append(ttc_text)
-
-    return text_lines
+    """Build lead-vehicle overlay with distance only (no units or extra metrics)."""
+    distance = max(0.0, d_rel)
+    if not ui_state.is_metric:
+      distance *= 3.28084
+    return [f"{distance:.0f}"]
 
   def _render_text_lines(self, text_lines: list[str], chevron_x: float, chevron_y: float,
                          sz: float, rect: rl.Rectangle):
@@ -125,6 +105,11 @@ class ChevronMetrics:
       rl.draw_text_ex(self._font, line, rl.Vector2(x, y), font_size, 0, text_color)
 
   def draw_lead_status(self, sm, radar_state, rect, lead_vehicles):
+    # Do not show lead distance/TTC numbers while the vehicle is in Park.
+    if sm["carState"].gearShifter == car.CarState.GearShifter.park:
+      self._lead_status_alpha = 0.0
+      return
+
     lead_one = radar_state.leadOne
     lead_two = radar_state.leadTwo
 

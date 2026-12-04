@@ -12,8 +12,7 @@ from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.widgets import Widget
 
 CHEVRON_INFO_DESCRIPTION = {
-  "enabled": tr_noop("Display useful metrics below the chevron that tracks the lead car " +
-                     "only applicable to cars with sunnypilot longitudinal control."),
+  "enabled": tr_noop("Display only the lead vehicle distance below its chevron when radar lead data is available."),
   "disabled": tr_noop("This feature requires sunnypilot longitudinal control to be available.")
 }
 

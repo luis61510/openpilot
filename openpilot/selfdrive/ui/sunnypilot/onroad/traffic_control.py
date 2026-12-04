@@ -27,7 +27,9 @@ CONTROL_OUTLINE = rl.Color(64, 156, 255, 255)
 
 def traffic_card_rect(rect: rl.Rectangle, compact: bool = False) -> rl.Rectangle:
   if compact:
-    return rl.Rectangle(rect.x + 8, rect.y + 60, 32, 64)
+    # Anchor the lamp at the very top-left edge of the compact HUD.
+    # Keep the 40px lamp size and leave the longitudinal indicator untouched.
+    return rl.Rectangle(rect.x + 8, rect.y + 8, 40, 40)
   return rl.Rectangle(
     rect.x + 46.0,
     rect.y + UI_CONFIG.header_height + TRAFFIC_CARD_TOP_OFFSET,
@@ -51,6 +53,28 @@ class TrafficSignalDisplayState:
   light_state: int = 0
   phase: int = int(TrafficControlPhase.off)
   flashing: bool = False
+
+  @classmethod
+  def from_raw_observation(cls, target, *, valid: bool = True) -> TrafficSignalDisplayState:
+    """Display fresh Tesla traffic-light recognition without requesting control."""
+    if not valid or not bool(target.available):
+      return cls()
+    light = int(target.lightState)
+    distance = float(target.distance)
+    has_signal = bool(
+      int(target.quality) > 0
+      and 0.0 <= distance <= 200.0
+      and light in (1, 2, 3)
+    )
+    return cls(
+      visible=has_signal,
+      has_signal=has_signal,
+      control_active=False,
+      driver_override_active=False,
+      light_state=light,
+      phase=int(TrafficControlPhase.off),
+      flashing=False,
+    )
 
   @classmethod
   def from_plan(cls, target, *, valid: bool = True) -> TrafficSignalDisplayState:
@@ -105,7 +129,7 @@ def write_traffic_ui_debug(target, sm) -> None:
 
 
 class TrafficControlRenderer(Widget):
-  """Icon-only traffic signal driven by the already-published final plan."""
+  """Single-lamp traffic signal driven by the already-published final plan."""
 
   def __init__(self, *, compact: bool = False) -> None:
     super().__init__()
@@ -115,18 +139,27 @@ class TrafficControlRenderer(Widget):
   def update(self) -> None:
     global _latest_traffic_display_frame, _latest_traffic_display_state
     sm = ui_state.sm
-    if not sm.alive["longitudinalPlanSP"] or not sm.valid["longitudinalPlanSP"]:
+    engaged = bool(sm.seen["selfdriveState"] and sm.alive["selfdriveState"] and
+                    sm.valid["selfdriveState"] and sm["selfdriveState"].enabled)
+
+    if self.compact and not engaged:
+      # Mici remains a recognition-only display while OP is disengaged.
+      # Read the already-published carStateSP observation; never enable
+      # traffic-control actions or read CAN directly from the UI.
+      raw_valid = bool(sm.seen["carStateSP"] and sm.alive["carStateSP"] and
+                       sm.valid["carStateSP"])
+      self.state = TrafficSignalDisplayState.from_raw_observation(
+        sm["carStateSP"].teslaTrafficControl,
+        valid=raw_valid,
+      )
+    elif not sm.alive["longitudinalPlanSP"] or not sm.valid["longitudinalPlanSP"]:
       self.state = TrafficSignalDisplayState()
-      _latest_traffic_display_state = self.state
-      _latest_traffic_display_frame = gui_app.frame
-      return
-    # updated is a one-poll pulse, not an acknowledgement by this renderer.
-    # A skipped HUD frame must not leave an older lamp/control outline cached
-    # after a newer healthy plan has already arrived.
-    self.state = TrafficSignalDisplayState.from_plan(
-      sm["longitudinalPlanSP"].teslaTrafficControl,
-      valid=bool(sm.valid["longitudinalPlanSP"]),
-    )
+    else:
+      # While OP is engaged, preserve the existing final-plan display logic.
+      self.state = TrafficSignalDisplayState.from_plan(
+        sm["longitudinalPlanSP"].teslaTrafficControl,
+        valid=bool(sm.valid["longitudinalPlanSP"]),
+      )
     _latest_traffic_display_state = self.state
     _latest_traffic_display_frame = gui_app.frame
 
@@ -136,20 +169,41 @@ class TrafficControlRenderer(Widget):
 
     icon = traffic_card_rect(rect, self.compact)
     scale = icon.width / TRAFFIC_CARD_WIDTH
-    housing = rl.Rectangle(icon.x + 12 * scale, icon.y + 12 * scale,
-                           TRAFFIC_LIGHT_HOUSING_WIDTH * scale, TRAFFIC_LIGHT_HOUSING_HEIGHT * scale)
+    # Main HUD traffic indicator: one circular lamp instead of a vertical
+    # three-lamp traffic-light housing.
+    if self.compact:
+      # Keep the 40px circular housing at the upper-left position returned above.
+      housing = rl.Rectangle(icon.x, icon.y, 40, 40)
+      radius = 16.0
+      outline_width = 1.5
+    else:
+      housing = rl.Rectangle(icon.x + 32, icon.y + 20, 64, 64)
+      radius = 19.0
+      outline_width = 2.0
     highlighted = traffic_control_highlighted(self.state)
     if highlighted:
       rl.draw_rectangle_rounded(icon, 0.6, 24, rl.Color(CONTROL_OUTLINE.r, CONTROL_OUTLINE.g, CONTROL_OUTLINE.b, 38))
     rl.draw_rectangle_rounded(housing, 0.6, 24, rl.Color(12, 15, 19, 210))
-    rl.draw_rectangle_rounded_lines_ex(housing, 0.6, 24, (5.0 if highlighted else 2.0) * scale,
+    rl.draw_rectangle_rounded_lines_ex(housing, 0.6, 24, outline_width,
                                        CONTROL_OUTLINE if highlighted else BORDER)
 
-    for index, (color, light) in enumerate(zip((RED, AMBER, GREEN), (1, 3, 2), strict=True)):
-      center = rl.Vector2(housing.x + housing.width / 2, housing.y + housing.height * (2 * index + 1) / 6)
-      active = self.state.has_signal and self.state.light_state == light
-      if self.state.has_signal and self.state.flashing and light == 2:
-        active = int(gui_app.frame / max(1, gui_app.target_fps // 2)) % 2 == 0
-      if active:
-        rl.draw_circle_v(center, (TRAFFIC_LIGHT_RADIUS + 6) * scale, rl.Color(color.r, color.g, color.b, 35))
-      rl.draw_circle_v(center, TRAFFIC_LIGHT_RADIUS * scale, color if active else LAMP_OFF)
+    # One physical-style lamp replaces the former vertical red/amber/green stack.
+    # The lamp keeps the same final-plan source and light-state mapping.
+    lamp_color = {
+      1: RED,
+      3: AMBER,
+      2: GREEN,
+    }.get(self.state.light_state)
+    if self.state.flashing and self.state.light_state in (2, 4):
+      # DBC OFF (4) is the dark half of a confirmed flashing-green stop phase.
+      lamp_on = int(gui_app.frame / max(1, gui_app.target_fps // 2)) % 2 == 0
+      lamp_color = GREEN if lamp_on else None
+
+    center = rl.Vector2(housing.x + housing.width / 2, housing.y + housing.height / 2)
+    active = self.state.has_signal and lamp_color is not None
+    if active:
+      rl.draw_circle_v(center, radius + (2.0 if self.compact else 7.0),
+                       rl.Color(lamp_color.r, lamp_color.g, lamp_color.b, 42))
+      rl.draw_circle_v(center, radius, lamp_color)
+    else:
+      rl.draw_circle_v(center, radius, LAMP_OFF)
