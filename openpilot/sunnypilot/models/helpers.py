@@ -235,8 +235,22 @@ def validate_active_bundles(params: Params, source_bundles: dict[str, list[custo
 def get_active_model_runner(params: Params | None = None, force_check: bool = False) -> int:
   params = params or Params()
   cached_runner_type = params.get("ModelRunnerTypeCache")
-  if cached_runner_type is not None and not force_check:
+
+  # Runner is a cereal enum: snpe=0 and tinygrad=1. Treat unknown/stale cache
+  # values (for example the old value 2) as invalid and derive the runner from
+  # the active bundle instead of preventing either modeld process from starting.
+  valid_runner_types = {
+    custom.ModelManagerSP.Runner.snpe.raw,
+    custom.ModelManagerSP.Runner.tinygrad.raw,
+  }
+  try:
+    cached_runner_type = int(cached_runner_type) if cached_runner_type is not None else None
+  except (TypeError, ValueError):
+    cached_runner_type = None
+
+  if cached_runner_type in valid_runner_types and not force_check:
     return cached_runner_type
+
   runner_type = custom.ModelManagerSP.Runner.stock
   if active_bundle := get_active_bundle(params):
     runner_type = active_bundle.runner.raw
