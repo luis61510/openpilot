@@ -647,6 +647,8 @@ def main(demo=False):
         fallback_inputs['lateral_control_params'] = np.array([v_ego, lat_delay], dtype=np.float32)
       if 'action_t' in model.numpy_inputs:
         fallback_inputs['action_t'] = np.array([lat_action_t, long_action_t], dtype=np.float32)
+      if 'speed_limit' in model.numpy_inputs:
+        fallback_inputs['speed_limit'] = np.zeros(1, dtype=np.float32)
       fallback_bufs = {name: buf_extra if 'big' in name else buf_main for name in model.vision_input_names}
       fallback_transforms = {name: model_transform_extra if 'big' in name else model_transform_main
                              for name in model.vision_input_names}
