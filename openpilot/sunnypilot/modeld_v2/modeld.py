@@ -211,7 +211,7 @@ class ModelState(ModelStateBase):
       np.where(inputs[desire_key] - self.prev_desire > .99, inputs[desire_key], 0)
     self.prev_desire[:] = inputs[desire_key]
 
-    for key in ('traffic_convention', 'lateral_control_params', 'action_t'):
+    for key in ('traffic_convention', 'lateral_control_params', 'action_t', 'speed_limit'):
       if key in self.numpy_inputs and key in inputs:
         self.numpy_inputs[key][:] = inputs[key]
 
@@ -607,6 +607,12 @@ def main(demo=False):
 
     if 'action_t' in model.numpy_inputs:
       inputs['action_t'] = np.array([lat_action_t, long_action_t], dtype=np.float32)
+
+    # Match the official sunnypilot model interface. Models that declare a
+    # speed_limit input receive an explicit neutral value until a live source
+    # is wired into the model contract.
+    if 'speed_limit' in model.numpy_inputs:
+      inputs['speed_limit'] = np.zeros(1, dtype=np.float32)
 
     mt1 = time.perf_counter()
     try:
