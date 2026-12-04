@@ -81,33 +81,69 @@ class ModelManagerSP:
 
     return max(1, int(eta))  # Return at least 1 second if download is ongoing
 
-  async def _download_file(self, url: str, path: str, model) -> None:
-    """Downloads a file with progress tracking"""
+  @staticmethod
+  def _download_url_candidates(url: str) -> list[str]:
+    """Prefer the configured Hugging Face mirror, then retain the manifest URL as fallback."""
+    from urllib.parse import urlsplit, urlunsplit
+
+    parsed = urlsplit(url)
+    if parsed.scheme not in ("http", "https") or (parsed.hostname or "").lower() not in ("huggingface.co", "www.huggingface.co"):
+      return [url]
+
+    mirror_endpoint = os.environ.get("HF_MIRROR_ENDPOINT", "https://hf-mirror.com").rstrip("/")
+    mirror = urlsplit(mirror_endpoint)
+    if mirror.scheme not in ("http", "https") or not mirror.netloc:
+      cloudlog.warning(f"Invalid HF_MIRROR_ENDPOINT {mirror_endpoint!r}; using original model URL")
+      return [url]
+
+    mirror_url = urlunsplit((mirror.scheme, mirror.netloc, parsed.path, parsed.query, parsed.fragment))
+    return list(dict.fromkeys((mirror_url, url)))
+
+  async def _download_file(self, url: str, path: str, model, expected_hash: str | None = None) -> None:
+    """Downloads a file mirror-first, falling back to the original URL on errors or hash mismatch."""
     self._download_start_times[model.fileName] = time.monotonic()
+    urls = self._download_url_candidates(url)
 
-    with requests.get(url, stream=True, timeout=DOWNLOAD_TIMEOUT) as response:  # noqa: ASYNC210
-      response.raise_for_status()
-      total_size = int(response.headers.get("content-length", 0))
-      bytes_downloaded = 0
+    for attempt, download_url in enumerate(urls):
+      try:
+        with requests.get(download_url, stream=True, timeout=DOWNLOAD_TIMEOUT) as response:  # noqa: ASYNC210
+          response.raise_for_status()
+          total_size = int(response.headers.get("content-length", 0))
+          bytes_downloaded = 0
 
-      with open(path, 'wb') as f:  # noqa: ASYNC230
-        for chunk in response.iter_content(chunk_size=self._chunk_size):  # type: bytes
-          f.write(chunk)
-          bytes_downloaded += len(chunk)
+          with open(path, 'wb') as f:  # noqa: ASYNC230
+            for chunk in response.iter_content(chunk_size=self._chunk_size):  # type: bytes
+              f.write(chunk)
+              bytes_downloaded += len(chunk)
 
-          if self._download_interrupted():
-            raise DownloadCancelled("Download cancelled")
+              if self._download_interrupted():
+                raise DownloadCancelled("Download cancelled")
 
-          if total_size > 0:
-            progress = (bytes_downloaded / total_size) * 100
-            model.downloadProgress.status = custom.ModelManagerSP.DownloadStatus.downloading
-            model.downloadProgress.progress = progress
-            model.downloadProgress.eta = self._calculate_eta(model.fileName, progress)
-            self._sync_artifact_progress(model)
-            self._report_status()
+              if total_size > 0:
+                progress = (bytes_downloaded / total_size) * 100
+                model.downloadProgress.status = custom.ModelManagerSP.DownloadStatus.downloading
+                model.downloadProgress.progress = progress
+                model.downloadProgress.eta = self._calculate_eta(model.fileName, progress)
+                self._sync_artifact_progress(model)
+                self._report_status()
 
-    # Clean up start time after download completes
-    del self._download_start_times[model.fileName]
+        if expected_hash and not await verify_file(path, expected_hash):
+          raise ValueError(f"Hash validation failed for {model.fileName} from {download_url}")
+
+        if attempt:
+          cloudlog.info(f"Model download succeeded using original URL after mirror fallback: {model.fileName}")
+        self._download_start_times.pop(model.fileName, None)
+        return
+      except DownloadCancelled:
+        raise
+      except Exception as e:
+        if os.path.isfile(path):
+          os.remove(path)
+        if attempt + 1 >= len(urls):
+          self._download_start_times.pop(model.fileName, None)
+          raise
+        cloudlog.warning(f"Model mirror download failed for {model.fileName}: {e}; retrying original URL")
+
 
   async def _download_chunked(self, base_url: str, base_path: str, artifact, skip: frozenset[int] | set[int] = frozenset()) -> None:
     from openpilot.common.file_chunker import get_chunk_name, get_manifest_path
@@ -122,29 +158,46 @@ class ModelManagerSP:
     # Shared connection saves a TCP+TLS handshake per chunk.
     # Keep sequential: the link saturates on one stream and Session is not thread-safe.
     completed = len(skip)
+    base_urls = self._download_url_candidates(base_url)
     with requests.Session() as session:
-      for i, _ in enumerate(artifact.chunks):
+      for i, chunk in enumerate(artifact.chunks):
         if i in skip:
           continue
-        chunk_url = get_chunk_name(base_url, i, num_chunks)
         chunk_path = get_chunk_name(base_path, i, num_chunks)
-        chunk_downloaded = 0
-        with session.get(chunk_url, stream=True, timeout=DOWNLOAD_TIMEOUT) as response:
-          response.raise_for_status()
-          chunk_size = int(response.headers.get("content-length", 0))
-          with open(chunk_path, 'wb') as f:  # noqa: ASYNC230
-            for data in response.iter_content(chunk_size=self._chunk_size):
-              f.write(data)
-              chunk_downloaded += len(data)
-              if self._download_interrupted():
-                raise DownloadCancelled("Download cancelled")
-              intra = chunk_downloaded / max(chunk_size, 1)
-              progress = min(99.0, ((completed + intra) / num_chunks) * 100)
-              artifact.downloadProgress.status = custom.ModelManagerSP.DownloadStatus.downloading
-              artifact.downloadProgress.progress = progress
-              artifact.downloadProgress.eta = self._calculate_eta(artifact.fileName, progress)
-              self._sync_artifact_progress(artifact)
-              self._report_status()
+        for attempt, candidate_base_url in enumerate(base_urls):
+          chunk_url = get_chunk_name(candidate_base_url, i, num_chunks)
+          chunk_downloaded = 0
+          try:
+            with session.get(chunk_url, stream=True, timeout=DOWNLOAD_TIMEOUT) as response:
+              response.raise_for_status()
+              chunk_size = int(response.headers.get("content-length", 0))
+              with open(chunk_path, 'wb') as f:  # noqa: ASYNC230
+                for data in response.iter_content(chunk_size=self._chunk_size):
+                  f.write(data)
+                  chunk_downloaded += len(data)
+                  if self._download_interrupted():
+                    raise DownloadCancelled("Download cancelled")
+                  intra = chunk_downloaded / max(chunk_size, 1)
+                  progress = min(99.0, ((completed + intra) / num_chunks) * 100)
+                  artifact.downloadProgress.status = custom.ModelManagerSP.DownloadStatus.downloading
+                  artifact.downloadProgress.progress = progress
+                  artifact.downloadProgress.eta = self._calculate_eta(artifact.fileName, progress)
+                  self._sync_artifact_progress(artifact)
+                  self._report_status()
+
+            if not await verify_file(chunk_path, chunk.sha256):
+              raise ValueError(f"Hash validation failed for chunk {i + 1} of {artifact.fileName} from {chunk_url}")
+            if attempt:
+              cloudlog.info(f"Model chunk {i + 1}/{num_chunks} downloaded from original URL after mirror fallback")
+            break
+          except DownloadCancelled:
+            raise
+          except Exception as e:
+            if os.path.isfile(chunk_path):
+              os.remove(chunk_path)
+            if attempt + 1 >= len(base_urls):
+              raise
+            cloudlog.warning(f"Model mirror chunk download failed ({i + 1}/{num_chunks}): {e}; retrying original URL")
         completed += 1
 
     with open(manifest_path, 'w') as f:  # noqa: ASYNC230
@@ -202,7 +255,7 @@ class ModelManagerSP:
           if not await verify_file(chunk_path, chunk.sha256):
             raise ValueError(f"Hash validation failed for chunk {i+1} of {filename}")
       else:
-        await self._download_file(url, full_path, artifact)
+        await self._download_file(url, full_path, artifact, expected_hash)
         if not await verify_file(full_path, expected_hash):
           raise ValueError(f"Hash validation failed for {filename}")
 
