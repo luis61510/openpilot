@@ -42,7 +42,10 @@ from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelper
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
-from openpilot.sunnypilot.modeld_v2.helpers import load_oob
+from openpilot.sunnypilot.modeld_v2.helpers import MAGIC, load_model
+from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
+from tinygrad.engine.realize import lower_and_compile
+from openpilot.selfdrive.modeld.helpers import load_oob as load_stock_oob
 from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
@@ -124,7 +127,15 @@ class ModelState(ModelStateBase):
 
   def _init_combined(self, pkl_path, cam_w, cam_h, bundle):
     cloudlog.warning(f"loading combined pkl: {pkl_path}")
-    jits = load_oob(open_file_chunked(pkl_path))
+    with open_file_chunked(pkl_path) as source:
+      plain = source.read(len(MAGIC)) == MAGIC
+    if plain:
+      jits = load_model(pkl_path, extend=fused_with_warp(cam_w, cam_h, self.chestnut))
+    else:
+      # Only the bundled default uses the runtime's OOB format; selector models are plain.
+      assert str(pkl_path) == str(modeld_pkl_path(chestnut=False)) and not self.chestnut
+      jits = load_stock_oob(pkl_path)
+      jits['run'].captured._linear = lower_and_compile(jits['run'].captured._linear)
 
     metadata = jits['metadata']
     self.WARP_DEV = metadata.get('warp_dev', 'QCOM') if COMMA_HARDWARE else 'CPU'
