@@ -138,8 +138,9 @@ class ModelCache:
 
 class ModelFetcher:
   """Handles fetching and caching of model data from remote source"""
-  MODEL_URL = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_v23.json"
-  MODEL_URL_CHESTNUT = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_chestnut_v27.json"
+  CATALOG_REF = "a89041fcbc13582893f81971214ff4120795b1d4"
+  MODEL_URL = f"https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/{CATALOG_REF}/docs/driving_models_v25.json"
+  MODEL_URL_CHESTNUT = f"https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/{CATALOG_REF}/docs/driving_models_chestnut_v28.json"
 
   MODEL_SOURCES = {
     "qcom": (MODEL_URL, ""),
