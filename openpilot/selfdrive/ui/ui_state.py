@@ -260,7 +260,7 @@ class UIState(UIStateSP):
     self.chestnut_compiled = selected_chestnut_compiled(self.params)
     self.chestnut_active = self.params.get("ChestnutActive")
     self.chestnut_loading = self.params.get_bool("ChestnutLoading")
-    self.chestnut_load_stage = (self.params.get("ChestnutLoadStage") or b"").decode("utf-8", errors="ignore")
+    self.chestnut_load_stage = self.params.get("ChestnutLoadStage") or ""
     now = time.monotonic()
     if read_int(TYPEC_CC_ORIENTATION_PATH) != 0:
       self.usb_disconnected_ts = None
