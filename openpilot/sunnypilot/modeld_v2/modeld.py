@@ -318,7 +318,7 @@ def main(demo=False):
   big_model = None
   loader = None
   load_timed_out = threading.Event()
-  big_model_timed_out = False
+  big_model_pending = False
 
   if CHESTNUT:
     def set_load_stage(stage: str):
@@ -346,7 +346,7 @@ def main(demo=False):
     model = big_model
     if model is None:
       load_timed_out.set()
-      big_model_timed_out = True
+      big_model_pending = True
       params.put("ChestnutLoadStage", "FAIL")
       if loader.is_alive():
         params.put("ChestnutLoadError", f"Big model load exceeded {BIG_MODEL_TIMEOUT}s; loader still active")
@@ -400,10 +400,10 @@ def main(demo=False):
   while True:
     # A timed-out loader is never duplicated. If that same loader eventually
     # completes successfully, switch models at this frame boundary.
-    if (CHESTNUT and big_model_timed_out and loader is not None and
+    if (CHESTNUT and big_model_pending and loader is not None and
         not loader.is_alive() and big_model is not None and model is not big_model):
       model = big_model
-      big_model_timed_out = False
+      big_model_pending = False
       params.put_bool("ChestnutActive", True)
       params.put("ChestnutLoadStage", "RUN")
       params.remove("ChestnutLoadError")
@@ -514,7 +514,7 @@ def main(demo=False):
       params.put_bool("ChestnutActive", False)
       params.put("ChestnutLoadStage", "FAIL")
       big_model = None
-      big_model_timed_out = False
+      big_model_pending = False
       assert small_model is not None
       model = small_model
       if chestnut_state is not None:
