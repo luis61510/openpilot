@@ -234,7 +234,6 @@ class HudRenderer(Widget):
       else:
         text_color = rl.Color(255, 255, 255, int(255 * opacity * alpha))
       font_size = 28
-      text_width = measure_text_cached(self._font_semi_bold, stage, font_size).x
       text_pos = rl.Vector2(rect.x + 92, rect.y + rect.height - 14 - font_size)
       rl.draw_text_ex(self._font_semi_bold, stage, text_pos, font_size, 0, text_color)
 
