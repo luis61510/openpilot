@@ -9,3 +9,5 @@ onemiless/dev-sp  10月15号 的分支为基础
 12月6号
 增加 lead vehicle info TTC 车距显示
 增加  左下角大模型加载状态显示ui
+
+增加 大模型保全机制，新建Onroad Cycle重启1次的加载机制
