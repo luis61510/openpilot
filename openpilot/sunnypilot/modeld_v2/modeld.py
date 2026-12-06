@@ -314,10 +314,12 @@ def main(demo=False):
   st = time.monotonic()
 
   model = None
-  if CHESTNUT:
-    big_model = None
-    load_timed_out = threading.Event()
+  big_model = None
+  loader = None
+  load_timed_out = threading.Event()
+  big_model_timed_out = False
 
+  if CHESTNUT:
     def set_load_stage(stage: str):
       if not load_timed_out.is_set():
         params.put("ChestnutLoadStage", stage)
@@ -336,13 +338,16 @@ def main(demo=False):
         set_load_stage("FAIL")
         cloudlog.exception("chestnut load failed")
 
-    loader = threading.Thread(target=load_big, daemon=True)
+    loader = threading.Thread(target=load_big, name="chestnut-model-loader", daemon=True)
     loader.start()
     loader.join(BIG_MODEL_TIMEOUT)
     model = big_model
     if model is None:
       load_timed_out.set()
+      big_model_timed_out = loader.is_alive()
       params.put("ChestnutLoadStage", "FAIL")
+      if big_model_timed_out:
+        cloudlog.error("chestnut load exceeded timeout; keeping the single loader alive and using small model")
     params.put_bool("ChestnutActive", model is not None)
 
   small_model = ModelState(cam_w=vipc_client_main.width, cam_h=vipc_client_main.height, chestnut=False) if model is None or CHESTNUT else None
@@ -390,6 +395,21 @@ def main(demo=False):
   RELC = RoadEdgeLaneChangeController()
 
   while True:
+    # A timed-out loader is never duplicated. If that same loader eventually
+    # completes successfully, switch models at this frame boundary.
+    if (CHESTNUT and big_model_timed_out and loader is not None and
+        not loader.is_alive() and big_model is not None and model is not big_model):
+      model = big_model
+      big_model_timed_out = False
+      params.put_bool("ChestnutActive", True)
+      params.put("ChestnutLoadStage", "RUN")
+      chestnut_state.big = True
+      frame_dropped_filter = FirstOrderFilter(0., 10., 1. / model.constants.MODEL_FREQ)
+      run_count = 0
+      prev_action = log.ModelDataV2.Action()
+      long_delay = CP.longitudinalActuatorDelay + model.LONG_SMOOTH_SECONDS
+      cloudlog.warning("chestnut model completed after timeout; safely switched from small model")
+
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
     while meta_main.timestamp_sof < meta_extra.timestamp_sof + 25000000:
       buf_main = vipc_client_main.recv()
@@ -487,11 +507,17 @@ def main(demo=False):
         raise
       cloudlog.exception("big model failed, fall back to small")
       params.put_bool("ChestnutActive", False)
+      params.put("ChestnutLoadStage", "FAIL")
+      big_model = None
+      big_model_timed_out = False
       assert small_model is not None
       model = small_model
       if chestnut_state is not None:
         chestnut_state.big = False
+      frame_dropped_filter = FirstOrderFilter(0., 10., 1. / model.constants.MODEL_FREQ)
       run_count = 0
+      prev_action = log.ModelDataV2.Action()
+      long_delay = CP.longitudinalActuatorDelay + model.LONG_SMOOTH_SECONDS
       model_output = None
     mt2 = time.perf_counter()
     model_execution_time = mt2 - mt1
