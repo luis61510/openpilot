@@ -344,7 +344,7 @@ def main(demo=False):
     model = big_model
     if model is None:
       load_timed_out.set()
-      big_model_timed_out = loader.is_alive()
+      big_model_timed_out = True
       params.put("ChestnutLoadStage", "FAIL")
       if big_model_timed_out:
         cloudlog.error("chestnut load exceeded timeout; keeping the single loader alive and using small model")
