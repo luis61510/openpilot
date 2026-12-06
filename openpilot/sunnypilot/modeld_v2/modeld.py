@@ -351,7 +351,14 @@ def main(demo=False):
       if loader.is_alive():
         params.put("ChestnutLoadError", f"Big model load exceeded {BIG_MODEL_TIMEOUT}s; loader still active")
         cloudlog.error("chestnut load exceeded timeout; keeping the single loader alive and using small model")
-    params.put_bool("ChestnutActive", model is not None)
+    if model is None and not params.get_bool("ChestnutRetry"):
+      # Retry once through a controlled onroad/offroad cycle. The retry flag
+      # survives the cycle so a second failure falls back to the small model.
+      cloudlog.error("big model load failed, requesting one onroad cycle to retry")
+      params.put_bool("ChestnutRetry", True)
+      params.put_bool("OnroadCycleRequested", True)
+    else:
+      params.put_bool("ChestnutActive", model is not None)
 
   small_model = ModelState(cam_w=vipc_client_main.width, cam_h=vipc_client_main.height, chestnut=False) if model is None or CHESTNUT else None
   if model is None:
