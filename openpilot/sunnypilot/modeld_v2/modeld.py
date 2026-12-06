@@ -85,8 +85,10 @@ class ModelState(ModelStateBase):
   inputs: dict[str, np.ndarray]
   prev_desire: np.ndarray
 
-  def __init__(self, cam_w: int, cam_h: int, chestnut: bool = False):
+  def __init__(self, cam_w: int, cam_h: int, chestnut: bool = False,
+               stage_callback: Callable[[str], None] | None = None):
     ModelStateBase.__init__(self)
+    self.stage_callback = stage_callback
 
     env_pkl = os.environ.get('COMBINED_MODEL_PKL')
     if env_pkl and os.path.exists(env_pkl):
@@ -123,6 +125,8 @@ class ModelState(ModelStateBase):
         self.warmup()
 
   def _init_combined(self, pkl_path, cam_w, cam_h, bundle):
+    if self.chestnut and self.stage_callback is not None:
+      self.stage_callback("LOAD")
     cloudlog.warning(f"loading combined pkl: {pkl_path}")
     jits = load_oob(open_file_chunked(pkl_path))
 
@@ -279,6 +283,9 @@ def main(demo=False):
   params = Params()
   params.put_bool("ChestnutLoading", CHESTNUT)
   params.remove("ChestnutActive")
+  params.remove("ChestnutLoadStage")
+  if CHESTNUT:
+    params.put("ChestnutLoadStage", "DET")
 
   # visionipc clients
   while True:
@@ -309,18 +316,33 @@ def main(demo=False):
   model = None
   if CHESTNUT:
     big_model = None
+    load_timed_out = threading.Event()
+
+    def set_load_stage(stage: str):
+      if not load_timed_out.is_set():
+        params.put("ChestnutLoadStage", stage)
+
     def load_big():
       nonlocal big_model
       try:
-        m = ModelState(cam_w=vipc_client_main.width, cam_h=vipc_client_main.height, chestnut=True)
+        set_load_stage("INIT")
+        m = ModelState(cam_w=vipc_client_main.width, cam_h=vipc_client_main.height,
+                       chestnut=True, stage_callback=set_load_stage)
+        set_load_stage("WARM")
         m.warmup()
+        set_load_stage("RUN")
         big_model = m
       except Exception:
+        set_load_stage("FAIL")
         cloudlog.exception("chestnut load failed")
+
     loader = threading.Thread(target=load_big, daemon=True)
     loader.start()
     loader.join(BIG_MODEL_TIMEOUT)
     model = big_model
+    if model is None:
+      load_timed_out.set()
+      params.put("ChestnutLoadStage", "FAIL")
     params.put_bool("ChestnutActive", model is not None)
 
   small_model = ModelState(cam_w=vipc_client_main.width, cam_h=vipc_client_main.height, chestnut=False) if model is None or CHESTNUT else None
