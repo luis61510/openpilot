@@ -284,6 +284,7 @@ def main(demo=False):
   params.put_bool("ChestnutLoading", CHESTNUT)
   params.remove("ChestnutActive")
   params.remove("ChestnutLoadStage")
+  params.remove("ChestnutLoadError")
   if CHESTNUT:
     params.put("ChestnutLoadStage", "DET")
 
@@ -334,8 +335,9 @@ def main(demo=False):
         m.warmup()
         set_load_stage("RUN")
         big_model = m
-      except Exception:
+      except Exception as e:
         set_load_stage("FAIL")
+        params.put("ChestnutLoadError", str(e)[:512] or type(e).__name__)
         cloudlog.exception("chestnut load failed")
 
     loader = threading.Thread(target=load_big, name="chestnut-model-loader", daemon=True)
@@ -347,6 +349,7 @@ def main(demo=False):
       big_model_timed_out = True
       params.put("ChestnutLoadStage", "FAIL")
       if loader.is_alive():
+        params.put("ChestnutLoadError", f"Big model load exceeded {BIG_MODEL_TIMEOUT}s; loader still active")
         cloudlog.error("chestnut load exceeded timeout; keeping the single loader alive and using small model")
     params.put_bool("ChestnutActive", model is not None)
 
@@ -403,6 +406,7 @@ def main(demo=False):
       big_model_timed_out = False
       params.put_bool("ChestnutActive", True)
       params.put("ChestnutLoadStage", "RUN")
+      params.remove("ChestnutLoadError")
       chestnut_state.big = True
       frame_dropped_filter = FirstOrderFilter(0., 10., 1. / model.constants.MODEL_FREQ)
       run_count = 0
@@ -502,10 +506,11 @@ def main(demo=False):
       send_chestnut = (chestnut_state is not None and
                        run_count % round(model.constants.MODEL_FREQ / SERVICE_LIST['chestnutGpuState'].frequency) == 0)
       model_output = model.run(bufs, transforms, inputs, chestnut_state.send if send_chestnut else None)
-    except Exception:
+    except Exception as e:
       if not params.get_bool("ChestnutActive"):
         raise
       cloudlog.exception("big model failed, fall back to small")
+      params.put("ChestnutLoadError", str(e)[:512] or type(e).__name__)
       params.put_bool("ChestnutActive", False)
       params.put("ChestnutLoadStage", "FAIL")
       big_model = None
