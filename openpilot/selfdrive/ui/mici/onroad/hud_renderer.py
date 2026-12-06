@@ -217,7 +217,26 @@ class HudRenderer(Widget):
 
     pos = rl.Vector2(rect.x + rect.width - 10 - icon.width,
                      rect.y + rect.height - 14 - (self._txt_wheel.height + icon.height) / 2)
-    rl.draw_texture_ex(icon, pos, 0.0, 1.0, rl.Color(255, 255, 255, int(255 * opacity * alpha)))
+    icon_color = rl.Color(255, 255, 255, int(255 * opacity * alpha))
+    rl.draw_texture_ex(icon, pos, 0.0, 1.0, icon_color)
+
+    stage = ui_state.chestnut_load_stage
+    if ui_state.chestnut_state == ChestnutState.FAILED:
+      stage = "FAIL"
+    elif ui_state.chestnut_state == ChestnutState.ACTIVE:
+      stage = "RUN"
+
+    if stage in ("DET", "INIT", "LOAD", "WARM", "RUN", "FAIL"):
+      if stage == "RUN":
+        text_color = rl.Color(120, 255, 145, int(255 * alpha))
+      elif stage == "FAIL":
+        text_color = rl.Color(255, 150, 70, int(255 * alpha))
+      else:
+        text_color = rl.Color(255, 255, 255, int(255 * opacity * alpha))
+      font_size = 28
+      text_width = measure_text_cached(self._font_semi_bold, stage, font_size).x
+      text_pos = rl.Vector2(rect.x + 92, rect.y + rect.height - 14 - font_size)
+      rl.draw_text_ex(self._font_semi_bold, stage, text_pos, font_size, 0, text_color)
 
   def _draw_chestnut_telemetry(self, rect: rl.Rectangle) -> None:
     """Show four Chestnut eGPU metrics in a compact, right-aligned HUD stack."""
