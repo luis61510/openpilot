@@ -402,6 +402,7 @@ def main(demo=False):
     # completes successfully, switch models at this frame boundary.
     if (CHESTNUT and big_model_pending and loader is not None and
         not loader.is_alive() and big_model is not None and model is not big_model):
+      loader.join(0)
       model = big_model
       big_model_pending = False
       params.put_bool("ChestnutActive", True)
