@@ -137,7 +137,7 @@ class TrafficControlRenderer(Widget):
     super().__init__()
     self.compact = compact
     self.state = TrafficSignalDisplayState()
-    self._speed_font = gui_app.font(FontWeight.SEMI_BOLD)
+    self._speed_font = gui_app.font(FontWeight.BOLD)
 
   def update(self) -> None:
     global _latest_traffic_display_frame, _latest_traffic_display_state
@@ -228,7 +228,7 @@ class TrafficControlRenderer(Widget):
             self._speed_font,
             speed_text,
             rl.Vector2(icon.x + icon.width + 8, icon.y + 7),
-            25,
+            32,
             0,
             rl.WHITE,
           )
