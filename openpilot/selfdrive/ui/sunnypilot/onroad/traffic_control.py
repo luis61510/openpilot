@@ -4,10 +4,12 @@ from dataclasses import dataclass
 
 import pyray as rl
 
+from openpilot.common.constants import CV
+
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.onroad.hud_renderer import UI_CONFIG
 from openpilot.sunnypilot.selfdrive.traffic_control.controller import TrafficControlPhase
-from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.widgets import Widget
 
 
@@ -135,6 +137,7 @@ class TrafficControlRenderer(Widget):
     super().__init__()
     self.compact = compact
     self.state = TrafficSignalDisplayState()
+    self._speed_font = gui_app.font(FontWeight.SEMI_BOLD)
 
   def update(self) -> None:
     global _latest_traffic_display_frame, _latest_traffic_display_state
@@ -207,3 +210,25 @@ class TrafficControlRenderer(Widget):
       rl.draw_circle_v(center, radius, lamp_color)
     else:
       rl.draw_circle_v(center, radius, LAMP_OFF)
+
+    # Read Tesla's vehicle-reported cruise set speed (including its +5 update).
+    # This is not the road speed limit. Keep this display read-only.
+    if self.compact:
+      sm = ui_state.sm
+      car_state_valid = bool(
+        sm.seen["carState"] and sm.alive["carState"] and sm.valid["carState"]
+      )
+      if car_state_valid:
+        cruise = sm["carState"].cruiseState
+        cruise_speed = float(cruise.speedCluster)
+        if bool(cruise.enabled) and cruise_speed > 0.0:
+          speed_conversion = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
+          speed_text = str(round(cruise_speed * speed_conversion))
+          rl.draw_text_ex(
+            self._speed_font,
+            speed_text,
+            rl.Vector2(icon.x + icon.width + 8, icon.y + 7),
+            25,
+            0,
+            rl.WHITE,
+          )
