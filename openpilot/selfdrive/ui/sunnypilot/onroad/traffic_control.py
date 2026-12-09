@@ -228,7 +228,7 @@ class TrafficControlRenderer(Widget):
             self._speed_font,
             speed_text,
             rl.Vector2(icon.x + icon.width + 8, icon.y + 7),
-            32,
+            64,
             0,
             rl.WHITE,
           )
