@@ -259,8 +259,9 @@ def deinitialize_and_exit(pigeon: TTYPigeon | None):
   sys.exit(0)
 
 def init(pigeon: TTYPigeon) -> None:
-  # register exit handler
+  # Cleanly power down the receiver for both interactive and systemd stops.
   signal.signal(signal.SIGINT, lambda sig, frame: deinitialize_and_exit(pigeon))
+  signal.signal(signal.SIGTERM, lambda sig, frame: deinitialize_and_exit(pigeon))
 
   # power cycle ublox
   set_power(False)
