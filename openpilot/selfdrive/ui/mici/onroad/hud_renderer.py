@@ -26,7 +26,7 @@ class FontSizes:
   current_speed: int = 176
   speed_unit: int = 66
   max_speed: int = 36
-  set_speed: int = 140
+  set_speed: int = 112
 
 
 @dataclass(frozen=True)
@@ -341,7 +341,7 @@ class HudRenderer(Widget):
 
     set_speed_text = CRUISE_DISABLED_CHAR if not self.is_cruise_set else str(round(set_speed))
     rl.draw_text_ex(
-      self._font_bold,
+      self._font_display,
       set_speed_text,
       rl.Vector2(x + 13 + 4, y + 3 - 8 - 3 + 4),
       FONT_SIZES.set_speed,
