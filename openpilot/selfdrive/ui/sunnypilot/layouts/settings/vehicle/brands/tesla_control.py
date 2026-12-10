@@ -43,13 +43,13 @@ class TeslaControlSettingsLayout(Widget):
     self.ap_hybrid = toggle_item_sp(
       title=tr(TITLES["TeslaApHybrid"]),
       param="TeslaApHybrid",
-      description=tr("Keep a Tesla AP session available while sunnypilot arbitrates lateral and longitudinal control."),
+      description=tr("When Tesla AP is active, Tesla controls steering and ACC. openpilot stays running but stops sending competing control commands."),
       enabled=ui_state.is_offroad,
     )
     self.dynamic_ap_longitudinal = toggle_item_sp(
       title=tr(TITLES["TeslaDynamicApLongitudinal"]),
       param="TeslaDynamicApLongitudinal",
-      description=tr("Use speed hysteresis to select both Tesla AP control axes or sunnypilot control axes."),
+      description=tr("Retired in the full stock AP takeover mode; Tesla AP owns both control axes while active."),
       enabled=ui_state.is_offroad,
     )
     self.dynamic_auto_stock = toggle_item_sp(
@@ -97,13 +97,11 @@ class TeslaControlSettingsLayout(Widget):
 
   def _update_visibility(self) -> None:
     dynamic_stock = ui_state.params.get_bool("DynamicAutoStock")
-    dynamic_ap = ui_state.params.get_bool("TeslaDynamicApLongitudinal")
-    ap_hybrid = ui_state.params.get_bool("TeslaApHybrid")
-    self.dynamic_ap_longitudinal.set_visible(ap_hybrid)
+    self.dynamic_ap_longitudinal.set_visible(False)
     self.blinker_to_sp.set_visible(dynamic_stock)
     self.curve_to_sp.set_visible(dynamic_stock)
-    self.speed_high.set_visible(dynamic_stock or dynamic_ap)
-    self.speed_low.set_visible(dynamic_stock or dynamic_ap)
+    self.speed_high.set_visible(dynamic_stock)
+    self.speed_low.set_visible(dynamic_stock)
 
   def _update_state(self):
     super()._update_state()
@@ -172,7 +170,7 @@ class TeslaControlSettingsAdapter:
     self.settings_button = button_item_sp(
       title=tr("Tesla Control Profile"),
       button_text=tr("Customize"),
-      description=tr("Configure longitudinal handoff, Dynamic Auto Stock ACC, and AP Hybrid control."),
+      description=tr("Configure Tesla stock AP takeover and Dynamic Auto Stock ACC."),
       callback=lambda: gui_app.push_widget(self._settings_layout),
     )
 
