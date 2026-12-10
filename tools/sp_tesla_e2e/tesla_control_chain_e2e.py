@@ -43,7 +43,8 @@ def make_ci():
   cp = CarInterface.get_non_essential_params(CAR.TESLA_MODEL_Y)
   cp.openpilotLongitudinalControl = True
   sp = CarInterface.get_non_essential_params_sp(cp, CAR.TESLA_MODEL_Y)
-  sp.flags |= TeslaFlagsSP.HAS_VEHICLE_BUS | TeslaFlagsSP.COOP_STEERING | TeslaFlagsSP.ARS408_RADAR | TeslaFlagsSP.AUTO_SPEED_LIMIT
+  sp.flags |= (TeslaFlagsSP.HAS_VEHICLE_BUS | TeslaFlagsSP.COOP_STEERING | TeslaFlagsSP.ARS408_RADAR |
+               TeslaFlagsSP.AUTO_SPEED_LIMIT | TeslaFlagsSP.AP_HYBRID)
   sp.safetyParam |= (TeslaSafetyFlagsSP.HAS_VEHICLE_BUS | TeslaSafetyFlagsSP.AP_HYBRID_HANDOFF |
                      TeslaSafetyFlagsSP.AP_HYBRID_LATERAL_HANDOFF | TeslaSafetyFlagsSP.ARS408_RADAR |
                      TeslaSafetyFlagsSP.AUTO_SPEED_LIMIT)
@@ -53,7 +54,8 @@ def make_ci():
   return ci
 
 
-def sample(ci, now, *, cruise=2, speed=72.0, angle=0.0, torque=0.0, reverse=False):
+def sample(ci, now, *, cruise=2, speed=72.0, angle=0.0, torque=0.0, reverse=False,
+           autopilot_state=0, steering_control_type=0, status_counter=0):
   values = {
     "DI_speed": {"DI_vehicleSpeed": speed},
     "DI_state": {"DI_cruiseState": cruise, "DI_speedUnits": 0, "DI_digitalSpeed": 80},
@@ -62,6 +64,8 @@ def sample(ci, now, *, cruise=2, speed=72.0, angle=0.0, torque=0.0, reverse=Fals
     "ESP_status": {"ESP_driverBrakeApply": 1},
     "EPAS3S_sysStatus": {"EPAS3S_internalSAS": -angle, "EPAS3S_torsionBarTorque": -torque, "EPAS3S_eacStatus": 1},
     "DAS_control": {"DAS_accState": 4, "DAS_accelMin": 0.0, "DAS_accelMax": 0.0},
+    "DAS_status": {"DAS_autopilotState": autopilot_state, "DAS_statusCounter": status_counter},
+    "DAS_steeringControl": {"DAS_steeringControlType": steering_control_type},
     "UI_warning": {"buckleStatus": 1},
   }
   frames = []
@@ -146,6 +150,64 @@ def fault_chain():
       runtime.commit_cycle()
     results.append({"source": str(source), "fault_cycles": 6, "fault_retained": True, "stale_active_control_cancel_only": True})
   return results
+
+
+def ap_stock_takeover_chain():
+  ci = make_ci()
+  ci.CS._ap_hybrid_enabled = True
+  safety = init_safety(ci)
+  safety.set_controls_allowed(True)
+  cc = controls(accel=0.8, angle=8.0)
+  now = time.monotonic_ns()
+
+  # AP active must take both axes even when OP lateral control is not ready.
+  ci.CS._lateral_control_ready = False
+  _, state_sp, frames = sample(ci, now, autopilot_state=3, steering_control_type=1, status_counter=1)
+  safety_rx(safety, frames, now)
+  _, sends = ci.apply(cc.as_reader(), structs.CarControlSP(), now)
+  assert ci.CS.tesla_ap_hybrid_active
+  assert ci.CS.tesla_stock_longitudinal_active and ci.CS.tesla_stock_lateral_active
+  assert state_sp.flags & TeslaFlagsSP.STOCK_LONGITUDINAL_ACTIVE
+  assert state_sp.flags & TeslaFlagsSP.AP_HYBRID_STOCK_LATERAL_ACTIVE
+  steering_markers = [f for f in sends if f[0] == 0x488]
+  longitudinal_markers = [f for f in sends if f[0] == 0x2B9]
+  assert len(steering_markers) == 1 and decoded("tesla_model3_party", "DAS_steeringControl", steering_markers[0])["DAS_steeringControlType"] == 3
+  assert len(longitudinal_markers) == 1 and (longitudinal_markers[0][1][2] & 0x03) == 3
+  for frame in sends:
+    if frame[0] in (0x488, 0x2B9):
+      assert not safety.safety_tx_hook(packet(frame)), "handoff marker must be consumed inside safety"
+    else:
+      safety.safety_tx_hook(packet(frame))
+  assert not safety.safety_fwd_hook(2, 0x488), "OEM steering was not forwarded after AP takeover"
+  assert not safety.safety_fwd_hook(2, 0x2B9), "OEM longitudinal was not forwarded after AP takeover"
+
+  # While AP remains active, OP must not emit either control message.
+  stamp = now + 10_000_000
+  _, _, frames = sample(ci, stamp, autopilot_state=3, steering_control_type=1, status_counter=2)
+  safety_rx(safety, frames, stamp)
+  _, sends = ci.apply(cc.as_reader(), structs.CarControlSP(), stamp)
+  assert not any(f[0] in (0x488, 0x2B9) for f in sends), "OP sent conflicting control during stock AP ownership"
+
+  # Confirm AP exit, then verify both ownership paths return to OP and close OEM forwarding.
+  for counter in (3, 4, 5):
+    stamp = now + counter * 10_000_000
+    _, _, frames = sample(ci, stamp, autopilot_state=0, steering_control_type=0, status_counter=counter)
+    safety_rx(safety, frames, stamp)
+    _, sends = ci.apply(cc.as_reader(), structs.CarControlSP(), stamp)
+    if counter < 5:
+      assert ci.CS.tesla_ap_hybrid_active, "AP exit was not debounced"
+    else:
+      assert not ci.CS.tesla_ap_hybrid_active
+      assert not ci.CS.tesla_stock_longitudinal_active and not ci.CS.tesla_stock_lateral_active
+      assert any(f[0] == 0x488 for f in sends), "OP lateral takeover frame missing after AP exit"
+      assert any(f[0] == 0x2B9 for f in sends), "OP longitudinal takeover frame missing after AP exit"
+      for frame in sends:
+        if frame[0] in (0x488, 0x2B9):
+          assert safety.safety_tx_hook(packet(frame)), "OP takeover frame rejected by compiled safety"
+      assert safety.safety_fwd_hook(2, 0x488), "OEM steering forwarding remained open after OP takeover"
+      assert safety.safety_fwd_hook(2, 0x2B9), "OEM longitudinal forwarding remained open after OP takeover"
+
+  return {"ap_entry": "OEM owns both axes", "op_tx_during_ap": "none", "ap_exit": "confirmed; OP resumes both axes"}
 
 
 def actual_output_chain():
@@ -286,7 +348,7 @@ def main():
   cases = []
   checks = [("fault-chain", fault_chain)]
   if args.phase == "all":
-    checks.extend((("actual-output", actual_output_chain), ("yaw-chain", yaw_chain),
+    checks.extend((("ap-stock-takeover", ap_stock_takeover_chain), ("actual-output", actual_output_chain), ("yaw-chain", yaw_chain),
                    ("accessory-chain", accessory_chain), ("startup-config", startup_config_chain)))
   for name, check in checks:
     try:
