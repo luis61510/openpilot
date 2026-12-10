@@ -40,6 +40,21 @@ def traffic_card_rect(rect: rl.Rectangle, compact: bool = False) -> rl.Rectangle
   )
 
 
+def draw_up_arrow(center: rl.Vector2, radius: float, color: rl.Color) -> None:
+  """Draw a compact upward arrow using three filled triangles."""
+  head_tip = rl.Vector2(center.x, center.y - radius * 1.2)
+  head_left = rl.Vector2(center.x - radius * 0.95, center.y - radius * 0.12)
+  head_right = rl.Vector2(center.x + radius * 0.95, center.y - radius * 0.12)
+  shaft_left_top = rl.Vector2(center.x - radius * 0.22, center.y - radius * 0.12)
+  shaft_right_top = rl.Vector2(center.x + radius * 0.22, center.y - radius * 0.12)
+  shaft_left_bottom = rl.Vector2(center.x - radius * 0.22, center.y + radius * 1.2)
+  shaft_right_bottom = rl.Vector2(center.x + radius * 0.22, center.y + radius * 1.2)
+
+  rl.draw_triangle(head_tip, head_left, head_right, color)
+  rl.draw_triangle(shaft_left_top, shaft_left_bottom, shaft_right_bottom, color)
+  rl.draw_triangle(shaft_left_top, shaft_right_bottom, shaft_right_top, color)
+
+
 def traffic_control_highlighted(state: TrafficSignalDisplayState) -> bool:
   # Blue means control is applied in the current plan.
   return bool(state.visible and state.control_active and not state.driver_override_active
@@ -204,7 +219,16 @@ class TrafficControlRenderer(Widget):
 
     center = rl.Vector2(housing.x + housing.width / 2, housing.y + housing.height / 2)
     active = self.state.has_signal and lamp_color is not None
-    if active:
+    green_arrow = self.state.light_state == 2 or (
+      self.state.flashing and self.state.light_state == 4
+    )
+    if green_arrow:
+      arrow_color = lamp_color if active else LAMP_OFF
+      if active:
+        glow = rl.Color(arrow_color.r, arrow_color.g, arrow_color.b, 42)
+        draw_up_arrow(center, radius + (2.0 if self.compact else 7.0), glow)
+      draw_up_arrow(center, radius * 0.82, arrow_color)
+    elif active:
       rl.draw_circle_v(center, radius + (2.0 if self.compact else 7.0),
                        rl.Color(lamp_color.r, lamp_color.g, lamp_color.b, 42))
       rl.draw_circle_v(center, radius, lamp_color)
