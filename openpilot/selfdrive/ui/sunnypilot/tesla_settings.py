@@ -6,7 +6,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_backends.tuning im
 
 LABELS = {
  'TeslaCoopSteering': 'Cooperative Steering', 'TeslaTouchLongitudinalSwitch': '4-Finger Longitudinal Switch',
- 'TeslaApHybrid': 'AP Hybrid Control', 'TeslaDynamicApLongitudinal': 'Dynamic AP Control',
+ 'TeslaApHybrid': 'Tesla AP Stock Takeover', 'TeslaDynamicApLongitudinal': 'Dynamic AP Control',
  'DynamicAutoStock': 'Dynamic Stock ACC', 'DynamicAutoStockBlinkerToSP': 'Turn Signal to SP Longitudinal',
  'DynamicAutoStockCurveToSP': 'Curve to SP Longitudinal',
  'TeslaTrafficSignalControlEnabled': 'Traffic Light Control',
@@ -25,7 +25,7 @@ LABELS = {
 # C3 titles support localization; mici labels stay in English for font support.
 TITLES = {
   'TeslaCoopSteering': tr_noop('Cooperative Steering (Beta)'), 'TeslaMadsScreenButton': tr_noop('MADS Screen Activation'),
-  'TeslaTouchLongitudinalSwitch': tr_noop('4-Finger Longitudinal Switch'), 'TeslaApHybrid': tr_noop('AP Hybrid Control (Experimental)'),
+  'TeslaTouchLongitudinalSwitch': tr_noop('4-Finger Longitudinal Switch'), 'TeslaApHybrid': tr_noop('Tesla AP Stock Takeover (Experimental)'),
   'TeslaDynamicApLongitudinal': tr_noop('Dynamic AP Control (Experimental)'), 'DynamicAutoStock': tr_noop('Dynamic Auto Stock ACC'),
   'DynamicAutoStockBlinkerToSP': tr_noop('Turn Signal → SP Longitudinal'), 'DynamicAutoStockCurveToSP': tr_noop('Curve → SP Longitudinal'),
   'DynamicAutoStockSpeedKph': tr_noop('Speed Threshold High'), 'DynamicAutoStockSpeedLowKph': tr_noop('Speed Threshold Low'),
