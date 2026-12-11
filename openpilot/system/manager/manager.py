@@ -178,6 +178,9 @@ def manager_thread() -> None:
         cloudlog.warning("Chestnut USB disconnected; stopping the active big-model session")
         params.put_bool("ChestnutActive", False)
         params.put_bool("ChestnutLoading", False)
+        tinygrad_proc = managed_processes.get("modeld_tinygrad")
+        if tinygrad_proc is not None and tinygrad_proc.proc is not None:
+          tinygrad_proc.stop(block=True)
       elif params.get("ModelManager_ActiveBundleChestnut"):
         cloudlog.warning("Chestnut USB reconnected; requesting a clean big-model reload")
         params.remove("ChestnutRetry")
