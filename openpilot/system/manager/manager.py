@@ -176,7 +176,7 @@ def manager_thread() -> None:
         params.put_bool("ChestnutActive", False)
         params.put_bool("ChestnutLoading", True)
         tinygrad_proc = managed_processes.get("modeld_tinygrad")
-        if tinygrad_proc is not None and tinygrad_proc.proc is not None and tinygrad_proc.proc.is_alive():
+        if tinygrad_proc is not None and tinygrad_proc.proc is not None:
           tinygrad_proc.stop(block=True)
       chestnut_present_prev = chestnut_now
 
@@ -186,7 +186,7 @@ def manager_thread() -> None:
       params.remove("OnroadCycleRequested")
       for model_proc_name in ("modeld_tinygrad", "modeld"):
         model_proc = managed_processes.get(model_proc_name)
-        if model_proc is not None and model_proc.proc is not None and model_proc.proc.is_alive():
+        if model_proc is not None and model_proc.proc is not None:
           cloudlog.warning(f"performing one requested Chestnut model retry: restarting {model_proc_name}")
           model_proc.stop(block=True)
           break
