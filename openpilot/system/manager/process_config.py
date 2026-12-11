@@ -12,6 +12,7 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.sunnypilot.mapd.mapd_manager import MAPD_PATH
 
 from openpilot.sunnypilot.models.helpers import get_active_model_runner
+from openpilot.selfdrive.modeld.helpers import chestnut_present, wait_for_chestnut
 from openpilot.sunnypilot.hardware.driver_monitoring import driver_monitoring_enabled
 from openpilot.sunnypilot.hardware.profile import has_audio_output, has_microphone, HardwareProfile, get_hardware_profile
 from openpilot.sunnypilot.sunnylink.utils import sunnylink_need_register, sunnylink_ready, use_sunnylink_uploader
@@ -106,13 +107,22 @@ def use_sunnylink_uploader_shim(started, params, CP: car.CarParams) -> bool:
   """Shim for use_sunnylink_uploader to match the process manager signature."""
   return use_sunnylink_uploader(params)
 
+def _refresh_model_runner(started: bool, params: Params) -> int:
+  # The Chestnut USB device can enumerate after ignition-on. Refreshing the
+  # cached runner before process selection prevents launching the QCOM runner
+  # for a selected Chestnut model after a parked/offroad power cycle.
+  if started and params.get("ModelManager_ActiveBundleChestnut") and not chestnut_present():
+    cloudlog.info("Chestnut model selected; waiting for USB enumeration before choosing model runner")
+    wait_for_chestnut(timeout=20.0)
+  return get_active_model_runner(params, force_check=True)
+
 def is_tinygrad_model(started, params, CP: car.CarParams) -> bool:
   """Check if the active model runner is tinygrad."""
-  return bool(get_active_model_runner(params, not started) == custom.ModelManagerSP.Runner.tinygrad)
+  return bool(_refresh_model_runner(started, params) == custom.ModelManagerSP.Runner.tinygrad)
 
 def is_stock_model(started, params, CP: car.CarParams) -> bool:
   """Check if the active model runner is stock."""
-  return bool(get_active_model_runner(params, not started) == custom.ModelManagerSP.Runner.stock)
+  return bool(_refresh_model_runner(started, params) == custom.ModelManagerSP.Runner.stock)
 
 def mapd_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
   return bool(os.path.exists(Paths.mapd_root()))
