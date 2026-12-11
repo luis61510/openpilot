@@ -155,6 +155,15 @@ def manager_thread() -> None:
     elif not started and started_prev:
       end_longitudinal_session(params, (managed_processes[name] for name in ("plannerd", "controlsd")))
       params.clear_all(ParamKeyFlag.CLEAR_ON_OFFROAD_TRANSITION)
+      # Finish the model process shutdown before the next ignition cycle.
+      # A non-blocking stop can leave a GPU loader/context alive while the
+      # next onroad session is already trying to start a new model process.
+      params.remove("OnroadCycleRequested")
+      for model_proc_name in ("modeld_tinygrad", "modeld"):
+        model_proc = managed_processes.get(model_proc_name)
+        if model_proc is not None and model_proc.proc is not None:
+          cloudlog.warning(f"stopping {model_proc_name} cleanly at offroad transition")
+          model_proc.stop(block=True)
 
     ignition = any(ps.ignitionLine or ps.ignitionCan for ps in sm['pandaStates'] if ps.pandaType != log.PandaState.PandaType.unknown)
     if ignition and not ignition_prev:
