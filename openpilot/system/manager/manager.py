@@ -155,6 +155,19 @@ def manager_thread() -> None:
     if ignition and not ignition_prev:
       params.clear_all(ParamKeyFlag.CLEAR_ON_IGNITION_ON)
 
+    # A failed first Chestnut initialization requests one controlled model-process cycle.
+    # Restart only the active model runner; do not reboot the C4 or cycle driving/control processes.
+    if params.get_bool("OnroadCycleRequested"):
+      params.remove("OnroadCycleRequested")
+      for model_proc_name in ("modeld_tinygrad", "modeld"):
+        model_proc = managed_processes.get(model_proc_name)
+        if model_proc is not None and model_proc.proc is not None:
+          cloudlog.warning(f"performing one requested Chestnut model retry: restarting {model_proc_name}")
+          model_proc.stop(block=True)
+          time.sleep(1.0)
+          model_proc.start()
+          break
+
     # update offroad state for services that don't subscribe to deviceState
     if started != started_prev:
       params.put_bool("IsOffroad", not started, block=True)
