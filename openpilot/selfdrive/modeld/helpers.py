@@ -1,6 +1,7 @@
 import io
 import pickle
 import struct
+import time
 from pathlib import Path
 
 from openpilot.common.file_chunker import get_chunk_name, get_manifest_path
@@ -33,6 +34,25 @@ def chestnut_present() -> bool:
     except Exception:
       pass
   return False
+
+def wait_for_chestnut(timeout: float = 20.0, stable_for: float = 0.5) -> bool:
+  """Wait briefly for the Chestnut USB device to finish enumerating after ignition."""
+  start = time.monotonic()
+  present_since = None
+  while time.monotonic() - start < timeout:
+    if chestnut_present():
+      if present_since is None:
+        present_since = time.monotonic()
+      elif time.monotonic() - present_since >= stable_for:
+        cloudlog.info("Chestnut USB device is present and stable")
+        return True
+    else:
+      present_since = None
+    time.sleep(0.1)
+  present = chestnut_present()
+  cloudlog.warning(f"Chestnut USB enumeration wait ended: present={present}, timeout={timeout:.1f}s")
+  return present
+
 
 def _compiled_file(path: Path) -> bool:
   try:
