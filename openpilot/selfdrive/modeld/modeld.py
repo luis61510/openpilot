@@ -230,8 +230,8 @@ def main(demo=False):
 
   CHESTNUT_READY = chestnut_compiled()
   CHESTNUT = chestnut_present()
-  if CHESTNUT_READY and not CHESTNUT:
-    cloudlog.warning("Chestnut model is installed but USB device is not enumerated yet; waiting")
+  if CHESTNUT_READY:
+    cloudlog.warning("Chestnut model is installed; confirming stable USB enumeration before loading")
     CHESTNUT = wait_for_chestnut(timeout=20.0)
   CHESTNUT = CHESTNUT and CHESTNUT_READY
   if CHESTNUT:
