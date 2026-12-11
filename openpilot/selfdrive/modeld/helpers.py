@@ -6,6 +6,7 @@ from pathlib import Path
 
 from openpilot.common.file_chunker import get_chunk_name, get_manifest_path
 from openpilot.common.hardware.usb import CHESTNUT_USB_PRODUCT, USB_DEVICES_PATH, is_chestnut_usb_id
+from openpilot.common.swaglog import cloudlog
 
 MODELS_DIR = Path(__file__).resolve().parent / 'models'
 
