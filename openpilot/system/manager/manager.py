@@ -148,6 +148,9 @@ def manager_thread() -> None:
 
     if started and not started_prev:
       params.clear_all(ParamKeyFlag.CLEAR_ON_ONROAD_TRANSITION)
+      # Allow one fresh controlled model retry for each new driving session.
+      if params.get("ModelManager_ActiveBundleChestnut"):
+        params.remove("ChestnutRetry")
       latch_driver_monitoring(params)
     elif not started and started_prev:
       end_longitudinal_session(params, (managed_processes[name] for name in ("plannerd", "controlsd")))
