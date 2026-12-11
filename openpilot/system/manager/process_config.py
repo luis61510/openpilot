@@ -8,12 +8,9 @@ from openpilot.common.params import Params
 from openpilot.common.hardware import PC, COMMA_HARDWARE
 from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess
 from openpilot.common.hardware.hw import Paths
-from openpilot.common.swaglog import cloudlog
-
 from openpilot.sunnypilot.mapd.mapd_manager import MAPD_PATH
 
 from openpilot.sunnypilot.models.helpers import get_active_model_runner
-from openpilot.selfdrive.modeld.helpers import chestnut_present, wait_for_chestnut
 from openpilot.sunnypilot.hardware.driver_monitoring import driver_monitoring_enabled
 from openpilot.sunnypilot.hardware.profile import has_audio_output, has_microphone, HardwareProfile, get_hardware_profile
 from openpilot.sunnypilot.sunnylink.utils import sunnylink_need_register, sunnylink_ready, use_sunnylink_uploader
@@ -108,19 +105,11 @@ def use_sunnylink_uploader_shim(started, params, CP: car.CarParams) -> bool:
   """Shim for use_sunnylink_uploader to match the process manager signature."""
   return use_sunnylink_uploader(params)
 
-_CHESTNUT_ENUMERATION_CHECKED = False
-
 def _refresh_model_runner(started: bool, params: Params) -> int:
-  global _CHESTNUT_ENUMERATION_CHECKED
-  # The Chestnut USB device can enumerate after ignition-on. Refresh the
-  # cached runner once per onroad transition, not on every manager tick.
-  if not started:
-    _CHESTNUT_ENUMERATION_CHECKED = False
-  elif not _CHESTNUT_ENUMERATION_CHECKED:
-    _CHESTNUT_ENUMERATION_CHECKED = True
-    if params.get("ModelManager_ActiveBundleChestnut") and not chestnut_present():
-      cloudlog.info("Chestnut model selected; waiting for USB enumeration before choosing model runner")
-      wait_for_chestnut(timeout=20.0)
+  # Never wait for USB enumeration inside a should_run callback: these
+  # callbacks execute on the manager thread. The manager refreshes the runner
+  # every tick, so a late Chestnut connect/disconnect is handled on the next
+  # process reconciliation pass.
   return get_active_model_runner(params, force_check=True)
 
 def is_tinygrad_model(started, params, CP: car.CarParams) -> bool:
