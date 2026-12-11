@@ -14,6 +14,7 @@ from openpilot.common.text_window import TextWindow
 from openpilot.common.hardware import HARDWARE, PC
 from openpilot.system.manager.helpers import unblock_stdout, save_bootlog
 from openpilot.system.manager.process import ensure_running
+from openpilot.selfdrive.modeld.helpers import chestnut_present
 from openpilot.sunnypilot.hardware.driver_monitoring import latch_driver_monitoring
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_backends.session import end_longitudinal_session
 from openpilot.system.manager.process_config import managed_processes
@@ -138,6 +139,7 @@ def manager_thread() -> None:
 
   started_prev = False
   ignition_prev = False
+  chestnut_present_prev = chestnut_present()
 
   while True:
     sm.update(1000)
@@ -155,17 +157,35 @@ def manager_thread() -> None:
     if ignition and not ignition_prev:
       params.clear_all(ParamKeyFlag.CLEAR_ON_IGNITION_ON)
 
+    # Track the physical eGPU independently of the model process state.
+    # On disconnect, force the runner back to stock; on reconnect, request a
+    # fresh tinygrad process so no stale GPU context or fallback model is reused.
+    chestnut_now = chestnut_present()
+    if chestnut_now != chestnut_present_prev:
+      if not chestnut_now:
+        cloudlog.warning("Chestnut USB disconnected; stopping the active big-model session")
+        params.put_bool("ChestnutActive", False)
+        params.put_bool("ChestnutLoading", False)
+      elif params.get("ModelManager_ActiveBundleChestnut"):
+        cloudlog.warning("Chestnut USB reconnected; requesting a clean big-model reload")
+        params.remove("ChestnutRetry")
+        params.remove("ChestnutLoadError")
+        params.put_bool("ChestnutActive", False)
+        params.put_bool("ChestnutLoading", True)
+        tinygrad_proc = managed_processes.get("modeld_tinygrad")
+        if tinygrad_proc is not None and tinygrad_proc.proc is not None and tinygrad_proc.proc.is_alive():
+          tinygrad_proc.stop(block=True)
+      chestnut_present_prev = chestnut_now
+
     # A failed first Chestnut initialization requests one controlled model-process cycle.
-    # Restart only the active model runner; do not reboot the C4 or cycle driving/control processes.
+    # Stop the live model process only; ensure_running below starts the currently selected runner.
     if params.get_bool("OnroadCycleRequested"):
       params.remove("OnroadCycleRequested")
       for model_proc_name in ("modeld_tinygrad", "modeld"):
         model_proc = managed_processes.get(model_proc_name)
-        if model_proc is not None and model_proc.proc is not None:
+        if model_proc is not None and model_proc.proc is not None and model_proc.proc.is_alive():
           cloudlog.warning(f"performing one requested Chestnut model retry: restarting {model_proc_name}")
           model_proc.stop(block=True)
-          time.sleep(1.0)
-          model_proc.start()
           break
 
     # update offroad state for services that don't subscribe to deviceState
