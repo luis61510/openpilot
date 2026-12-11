@@ -108,13 +108,19 @@ def use_sunnylink_uploader_shim(started, params, CP: car.CarParams) -> bool:
   """Shim for use_sunnylink_uploader to match the process manager signature."""
   return use_sunnylink_uploader(params)
 
+_CHESTNUT_ENUMERATION_CHECKED = False
+
 def _refresh_model_runner(started: bool, params: Params) -> int:
-  # The Chestnut USB device can enumerate after ignition-on. Refreshing the
-  # cached runner before process selection prevents launching the QCOM runner
-  # for a selected Chestnut model after a parked/offroad power cycle.
-  if started and params.get("ModelManager_ActiveBundleChestnut") and not chestnut_present():
-    cloudlog.info("Chestnut model selected; waiting for USB enumeration before choosing model runner")
-    wait_for_chestnut(timeout=20.0)
+  global _CHESTNUT_ENUMERATION_CHECKED
+  # The Chestnut USB device can enumerate after ignition-on. Refresh the
+  # cached runner once per onroad transition, not on every manager tick.
+  if not started:
+    _CHESTNUT_ENUMERATION_CHECKED = False
+  elif not _CHESTNUT_ENUMERATION_CHECKED:
+    _CHESTNUT_ENUMERATION_CHECKED = True
+    if params.get("ModelManager_ActiveBundleChestnut") and not chestnut_present():
+      cloudlog.info("Chestnut model selected; waiting for USB enumeration before choosing model runner")
+      wait_for_chestnut(timeout=20.0)
   return get_active_model_runner(params, force_check=True)
 
 def is_tinygrad_model(started, params, CP: car.CarParams) -> bool:
