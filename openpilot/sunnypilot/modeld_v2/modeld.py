@@ -278,8 +278,8 @@ def main(demo=False):
 
   params = Params()
   CHESTNUT = chestnut_present()
-  if not CHESTNUT and params.get("ModelManager_ActiveBundleChestnut"):
-    cloudlog.warning("A Chestnut model is selected but USB device is not enumerated yet; waiting")
+  if params.get("ModelManager_ActiveBundleChestnut"):
+    cloudlog.warning("Chestnut model selected; confirming stable USB enumeration before loading")
     CHESTNUT = wait_for_chestnut(timeout=20.0)
   if CHESTNUT:
     os.environ['HCQDEV_WAIT_TIMEOUT_MS'] = '3000'
