@@ -42,13 +42,13 @@ def traffic_card_rect(rect: rl.Rectangle, compact: bool = False) -> rl.Rectangle
 
 def draw_up_arrow(center: rl.Vector2, radius: float, color: rl.Color) -> None:
   """Draw a compact upward arrow using three filled triangles."""
-  head_tip = rl.Vector2(center.x, center.y - radius * 1.2)
-  head_left = rl.Vector2(center.x - radius * 0.95, center.y - radius * 0.12)
-  head_right = rl.Vector2(center.x + radius * 0.95, center.y - radius * 0.12)
-  shaft_left_top = rl.Vector2(center.x - radius * 0.22, center.y - radius * 0.12)
-  shaft_right_top = rl.Vector2(center.x + radius * 0.22, center.y - radius * 0.12)
-  shaft_left_bottom = rl.Vector2(center.x - radius * 0.22, center.y + radius * 1.2)
-  shaft_right_bottom = rl.Vector2(center.x + radius * 0.22, center.y + radius * 1.2)
+  head_tip = rl.Vector2(center.x, center.y - radius * 1.25)
+  head_left = rl.Vector2(center.x - radius * 1.02, center.y - radius * 0.15)
+  head_right = rl.Vector2(center.x + radius * 1.02, center.y - radius * 0.15)
+  shaft_left_top = rl.Vector2(center.x - radius * 0.30, center.y - radius * 0.15)
+  shaft_right_top = rl.Vector2(center.x + radius * 0.30, center.y - radius * 0.15)
+  shaft_left_bottom = rl.Vector2(center.x - radius * 0.30, center.y + radius * 1.25)
+  shaft_right_bottom = rl.Vector2(center.x + radius * 0.30, center.y + radius * 1.25)
 
   rl.draw_triangle(head_tip, head_left, head_right, color)
   rl.draw_triangle(shaft_left_top, shaft_left_bottom, shaft_right_bottom, color)
@@ -58,13 +58,13 @@ def draw_up_arrow(center: rl.Vector2, radius: float, color: rl.Color) -> None:
 
 def draw_down_arrow(center: rl.Vector2, radius: float, color: rl.Color) -> None:
   """Draw a compact downward arrow matching the upward-arrow geometry."""
-  head_tip = rl.Vector2(center.x, center.y + radius * 1.2)
-  head_left = rl.Vector2(center.x - radius * 0.95, center.y + radius * 0.12)
-  head_right = rl.Vector2(center.x + radius * 0.95, center.y + radius * 0.12)
-  shaft_left_top = rl.Vector2(center.x - radius * 0.22, center.y - radius * 1.2)
-  shaft_right_top = rl.Vector2(center.x + radius * 0.22, center.y - radius * 1.2)
-  shaft_left_bottom = rl.Vector2(center.x - radius * 0.22, center.y + radius * 0.12)
-  shaft_right_bottom = rl.Vector2(center.x + radius * 0.22, center.y + radius * 0.12)
+  head_tip = rl.Vector2(center.x, center.y + radius * 1.25)
+  head_left = rl.Vector2(center.x - radius * 1.02, center.y + radius * 0.15)
+  head_right = rl.Vector2(center.x + radius * 1.02, center.y + radius * 0.15)
+  shaft_left_top = rl.Vector2(center.x - radius * 0.30, center.y - radius * 1.25)
+  shaft_right_top = rl.Vector2(center.x + radius * 0.30, center.y - radius * 1.25)
+  shaft_left_bottom = rl.Vector2(center.x - radius * 0.30, center.y + radius * 0.15)
+  shaft_right_bottom = rl.Vector2(center.x + radius * 0.30, center.y + radius * 0.15)
 
   # Keep the same triangle winding as draw_up_arrow so the arrowhead is not culled.
   rl.draw_triangle(head_tip, head_right, head_left, color)
@@ -243,14 +243,14 @@ class TrafficControlRenderer(Widget):
       if active:
         glow = rl.Color(arrow_color.r, arrow_color.g, arrow_color.b, 42)
         draw_up_arrow(center, radius + (2.0 if self.compact else 7.0), glow)
-      draw_up_arrow(center, radius * 0.82, arrow_color)
+      draw_up_arrow(center, radius, arrow_color)
     elif self.state.light_state == 1:
       # Red uses a downward arrow, mirrored from the existing green arrow.
       arrow_color = lamp_color if active else LAMP_OFF
       if active:
         glow = rl.Color(arrow_color.r, arrow_color.g, arrow_color.b, 42)
         draw_down_arrow(center, radius + (2.0 if self.compact else 7.0), glow)
-      draw_down_arrow(center, radius * 0.82, arrow_color)
+      draw_down_arrow(center, radius, arrow_color)
     elif active:
       rl.draw_circle_v(center, radius + (2.0 if self.compact else 7.0),
                        rl.Color(lamp_color.r, lamp_color.g, lamp_color.b, 42))
