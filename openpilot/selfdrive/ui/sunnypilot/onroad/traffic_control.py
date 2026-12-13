@@ -66,7 +66,8 @@ def draw_down_arrow(center: rl.Vector2, radius: float, color: rl.Color) -> None:
   shaft_left_bottom = rl.Vector2(center.x - radius * 0.22, center.y + radius * 0.12)
   shaft_right_bottom = rl.Vector2(center.x + radius * 0.22, center.y + radius * 0.12)
 
-  rl.draw_triangle(head_tip, head_left, head_right, color)
+  # Keep the same triangle winding as draw_up_arrow so the arrowhead is not culled.
+  rl.draw_triangle(head_tip, head_right, head_left, color)
   rl.draw_triangle(shaft_left_top, shaft_left_bottom, shaft_right_bottom, color)
   rl.draw_triangle(shaft_left_top, shaft_right_bottom, shaft_right_top, color)
 
