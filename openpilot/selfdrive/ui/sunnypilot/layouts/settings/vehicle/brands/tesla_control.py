@@ -54,7 +54,7 @@ class TeslaControlSettingsLayout(Widget):
     )
     self.speed_wheel_step = multiple_button_item_sp(
       title=lambda: tr(TITLES["TeslaSpeedWheelStep"]),
-      description=tr("Select the automatic OP speed-limit wheel increment. +5 sends a five-unit wheel tick and waits when less than five units remain to avoid overshooting. Driver and Tesla AP wheel operation are unchanged."),
+      description=tr("Select the automatic OP speed-limit wheel increment. +5 uses five-unit wheel ticks where possible, then one-unit corrections to reach the target exactly. Driver and Tesla AP wheel operation are unchanged."),
       buttons=[lambda label=label: tr(label) for label, _ in CHOICES["TeslaSpeedWheelStep"]],
       param="TeslaSpeedWheelStep",
       inline=False,
