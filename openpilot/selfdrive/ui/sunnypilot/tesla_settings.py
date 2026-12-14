@@ -54,7 +54,7 @@ RANGES = {
 CHOICES = {
   'TeslaARS408Radar': [('OEM', 0), ('ARS408', 1), ('Off', 2)],
   'TeslaMadsScreenButton': [('Off', 0), ('3-Finger', 1), ('5-Finger', 2)],
-  'TeslaSpeedWheelStep': [('+1', 1), ('+5', 5)],
+  'TeslaSpeedWheelStep': [('+1', 0), ('+5', 1)],
   'AccelPersonality': [('Eco', 0), ('Normal', 1), ('Sport', 2)],
 }
 
