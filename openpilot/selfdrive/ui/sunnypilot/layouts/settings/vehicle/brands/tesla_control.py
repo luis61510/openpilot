@@ -52,6 +52,13 @@ class TeslaControlSettingsLayout(Widget):
       description=tr("Use speed hysteresis to select both Tesla AP control axes or sunnypilot control axes."),
       enabled=ui_state.is_offroad,
     )
+    self.speed_wheel_step = multiple_button_item_sp(
+      title=lambda: tr(TITLES["TeslaSpeedWheelStep"]),
+      description=tr("Select the automatic OP speed-limit wheel increment. +5 sends a five-unit wheel tick and waits when less than five units remain to avoid overshooting. Driver and Tesla AP wheel operation are unchanged."),
+      buttons=[lambda label=label: tr(label) for label, _ in CHOICES["TeslaSpeedWheelStep"]],
+      param="TeslaSpeedWheelStep",
+      inline=False,
+    )
     self.dynamic_auto_stock = toggle_item_sp(
       title=tr(TITLES["DynamicAutoStock"]),
       param="DynamicAutoStock",
@@ -88,6 +95,7 @@ class TeslaControlSettingsLayout(Widget):
       self.ap_hybrid,
       self.dynamic_ap_longitudinal,
       self.dynamic_auto_stock,
+      self.speed_wheel_step,
       self.blinker_to_sp,
       self.curve_to_sp,
       self.speed_high,
@@ -115,6 +123,7 @@ class TeslaControlSettingsLayout(Widget):
       item.action_item.set_enabled(offroad and has_longitudinal)
     self.ap_hybrid.action_item.set_enabled(offroad and has_longitudinal)
     self.dynamic_ap_longitudinal.action_item.set_enabled(offroad and has_longitudinal)
+    self.speed_wheel_step.action_item.set_enabled(offroad)
     self.speed_high.action_item.set_enabled(offroad)
     self.speed_low.action_item.set_enabled(offroad)
     self._update_visibility()

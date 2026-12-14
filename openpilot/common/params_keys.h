@@ -184,6 +184,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"TeslaTrafficSignalControlEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"TeslaTrafficStopReference", {PERSISTENT | BACKUP, INT, "50"}},  // decimeters
     {"TeslaTrafficControlMaxSpeed", {PERSISTENT | BACKUP, INT, "60"}},  // km/h
+    {"TeslaSpeedWheelStep", {PERSISTENT | BACKUP, INT, "1"}},  // Tesla OP speed-wheel step: 1 or 5
     {"LoggingEnabled", {PERSISTENT | BACKUP, BOOL, "1"}},
 
     // --- sunnypilot params --- //
