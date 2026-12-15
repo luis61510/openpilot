@@ -197,7 +197,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     # Tesla OEM forward-collision warning assistance is independent of cut-in and dropout toggles.
     _fcw_on, _a_fcw = self.stock_fcw_assist.update(
       v_ego=v_ego,
-      engaged=bool(sm['selfdriveState'].enabled) and self.is_tesla and not long_control_off,
+      engaged=bool(sm['selfdriveState'].enabled) and self.is_tesla and not long_control_off and bool(sm['carState'].canValid),
       gas_pressed=bool(sm['carState'].gasPressed),
       stock_fcw=bool(sm['carState'].stockFcw),
       dt=self.dt,
