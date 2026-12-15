@@ -18,6 +18,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_cutin_pre_decel import TeslaCutInPreDecelController
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_lead_dropout_pre_coast import TeslaLeadDropoutPreCoastController
+from openpilot.sunnypilot.selfdrive.controls.lib.tesla_auto_personality import TeslaAutoPersonalityController
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -68,6 +69,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.is_tesla = getattr(CP, "brand", getattr(CP, "carName", "")) == "tesla"
     self.cutin_pre_decel = TeslaCutInPreDecelController()
     self.lead_dropout_pre_coast = TeslaLeadDropoutPreCoastController()
+    self.auto_personality = TeslaAutoPersonalityController()
 
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
@@ -88,6 +90,11 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       accel_coast = ACCEL_MAX
 
     v_ego = sm['carState'].vEgo
+    personality = self.auto_personality.update(
+      v_ego=v_ego,
+      user_personality=sm['selfdriveState'].personality,
+      is_tesla=self.is_tesla,
+    )
     v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
     v_cruise = v_cruise_kph * CV.KPH_TO_MS
     if sm['controlsState'].forceDecel:
@@ -121,9 +128,9 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     # Get new v_cruise and a_target from Smart Cruise Control and Speed Limit Assist
     v_cruise, self.output_a_target = LongitudinalPlannerSP.update_targets(self, sm, self.v_desired_filter.x, self.output_a_target, v_cruise)
 
-    self.mpc.set_weights(prev_accel_constraint, personality=sm['selfdriveState'].personality)
+    self.mpc.set_weights(prev_accel_constraint, personality=personality)
     self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
-    self.mpc.update(sm['radarState'], personality=sm['selfdriveState'].personality)
+    self.mpc.update(sm['radarState'], personality=personality)
 
     self.v_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC, self.mpc.v_solution)
     self.a_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC, self.mpc.a_solution)

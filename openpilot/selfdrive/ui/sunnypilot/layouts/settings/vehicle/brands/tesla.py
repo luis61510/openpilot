@@ -48,6 +48,10 @@ class TeslaSettings(BrandSettings):
       tr(TITLES["TeslaLeadDropoutPreCoast"]),
       tr("On Tesla vehicles, briefly add gentle pre-coasting when a recently tracked approaching lead disappears from radar, only when the vision lead probability remains at least 0.15 and the end-to-end model also requests deceleration. Limited to 1.5 s and -1.0 m/s² with jerk limiting. Disabled by default."),
       param="TeslaLeadDropoutPreCoast")
+    self.auto_personality_toggle = toggle_item_sp(
+      tr(TITLES["TeslaAutoDrivingPersonality"]),
+      tr("Automatically adjusts longitudinal following personality with vehicle speed: standard in city and medium-speed driving, relaxed at highway speeds. Uses hysteresis to avoid frequent switching. At low speed, aggressive is retained only when the driver's selected personality is aggressive. Disabled by default."),
+      param="TeslaAutoDrivingPersonality")
     self.blindspot_ambient_day_brightness = option_item_sp(
       param="TeslaBlindspotAmbientDayBrightness", title=lambda: tr(TITLES["TeslaBlindspotAmbientDayBrightness"]),
       description=tr("白天使用的百分比亮度，0–100%。"), **option_kwargs("TeslaBlindspotAmbientDayBrightness"), inline=True)
@@ -60,7 +64,7 @@ class TeslaSettings(BrandSettings):
                   self.control_profile.traffic_control_max_speed,
                   self.control_profile.settings_button, self.highway_blindspot_toggle,
                   self.visual_radar_side_avoidance_toggle, self.cutin_pre_decel_toggle,
-                  self.lead_dropout_pre_coast_toggle, self.blindspot_ambient_toggle,
+                  self.lead_dropout_pre_coast_toggle, self.auto_personality_toggle, self.blindspot_ambient_toggle,
                   self.blindspot_ambient_day_brightness, self.blindspot_ambient_brightness]
 
   def update_settings(self):
@@ -92,6 +96,7 @@ class TeslaSettings(BrandSettings):
     self.visual_radar_side_avoidance_toggle.action_item.set_enabled(ui_state.is_offroad())
     self.cutin_pre_decel_toggle.action_item.set_enabled(ui_state.is_offroad())
     self.lead_dropout_pre_coast_toggle.action_item.set_enabled(ui_state.is_offroad())
+    self.auto_personality_toggle.action_item.set_enabled(ui_state.is_offroad())
     self.blindspot_ambient_brightness.action_item.set_enabled(ui_state.params.get_bool("TeslaBlindspotAmbientEnabled"))
     self.blindspot_ambient_day_brightness.action_item.set_enabled(ui_state.params.get_bool("TeslaBlindspotAmbientEnabled"))
 
