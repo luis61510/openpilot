@@ -73,10 +73,23 @@ class TestTeslaVisualRadarSideAvoidance(OpenpilotTestCase):
     self.radar.leadOne.yRel = -0.2
     assert self.update(dt=1.0) == 0.0
 
-  def test_blindspot_or_driver_intervention_vetoes_offset(self):
+  def test_blindspot_blocks_only_the_occupied_escape_side(self):
+    # Obstacle is on the right, so the planned escape is left.
     self.car_state.leftBlindspot = True
     assert self.update(dt=1.0) == 0.0
+    self.controller.reset()
+
+    # A right-side BSM does not block an escape to the clear left side.
     self.car_state.leftBlindspot = False
+    self.car_state.rightBlindspot = True
+    assert self.update(dt=1.0) > 0.0
+
+    # Reverse the obstacle: now the escape is right and right BSM must veto it.
+    self.controller.reset()
+    self.radar.leadOne.yRel = 1.0
+    assert self.update(dt=1.0) == 0.0
+
+    self.car_state.rightBlindspot = False
     self.car_state.steeringPressed = True
     assert self.update(dt=1.0) == 0.0
 

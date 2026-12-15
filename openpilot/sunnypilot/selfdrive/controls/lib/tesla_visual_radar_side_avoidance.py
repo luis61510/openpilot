@@ -170,6 +170,11 @@ class TeslaVisualRadarSideAvoidance:
       return 0.0
 
     escape_left = right_pinch
+    # A blindspot warning only vetoes movement INTO that occupied side.
+    if (escape_left and bool(getattr(car_state, "leftBlindspot", False))) or (
+      not escape_left and bool(getattr(car_state, "rightBlindspot", False))
+    ):
+      return 0.0
     pinch_x = right_x if right_pinch else left_x
     clearance = self._escape_side_clearance_m(model_v2, escape_left, max_x_m=pinch_x)
     if clearance < OBS_MIN_OFFSET_M:
@@ -191,6 +196,11 @@ class TeslaVisualRadarSideAvoidance:
     distance, y_right, _v_rel = lead
     # +y is RIGHT: obstacle on right -> escape LEFT (+curvature).
     escape_left = y_right > 0.0
+    # Link obstacle avoidance to Tesla BSM: never move toward an occupied escape side.
+    if (escape_left and bool(getattr(car_state, "leftBlindspot", False))) or (
+      not escape_left and bool(getattr(car_state, "rightBlindspot", False))
+    ):
+      return 0.0
     clearance = self._escape_side_clearance_m(model_v2, escape_left, max_x_m=distance)
     if clearance < OBS_MIN_OFFSET_M:
       return 0.0
@@ -222,8 +232,6 @@ class TeslaVisualRadarSideAvoidance:
       and not bool(car_state.leftBlinker)
       and not bool(car_state.rightBlinker)
       and not bool(car_state.steeringPressed)
-      and not bool(car_state.leftBlindspot)
-      and not bool(car_state.rightBlindspot)
       and abs(base_curvature) < OBS_MAX_BASE_CURV
     )
 
