@@ -221,6 +221,8 @@ class UIState(UIStateSP):
 
   def _update_chestnut_state(self) -> None:
     detected = self.sm["deviceState"].chestnutPresent
+    if detected:
+      self.usb_unknown = False
     if not self.started:
       self.chestnut_present = detected
       self.chestnut_state = (ChestnutState.READY if detected and self.chestnut_compiled else
@@ -264,6 +266,8 @@ class UIState(UIStateSP):
     now = time.monotonic()
     if read_int(TYPEC_CC_ORIENTATION_PATH) != 0:
       self.usb_disconnected_ts = None
+      if self.sm["deviceState"].chestnutPresent:
+        self.usb_unknown = False
       if not self.usb_connected:
         self.usb_connected = True
         self.usb_connected_ts = now
