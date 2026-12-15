@@ -225,6 +225,13 @@ class TeslaVisualRadarSideAvoidance:
       self.reset()
       return base_curvature
 
+    # If a new BSM alert appears on the side the current bias is steering toward,
+    # clear that bias immediately rather than slowly ramping through an unsafe direction.
+    if ((bool(car_state.leftBlindspot) and self._bias > 0.0)
+        or (bool(car_state.rightBlindspot) and self._bias < 0.0)):
+      self.reset()
+      return base_curvature
+
     speed_kph = float(car_state.vEgo) * CV.MS_TO_KPH
     safe_to_consider = (
       OBS_MIN_V_KPH <= speed_kph <= OBS_MAX_V_KPH

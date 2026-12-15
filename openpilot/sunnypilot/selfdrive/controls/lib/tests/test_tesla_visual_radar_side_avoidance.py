@@ -84,6 +84,15 @@ class TestTeslaVisualRadarSideAvoidance(OpenpilotTestCase):
     self.car_state.rightBlindspot = True
     assert self.update(dt=1.0) > 0.0
 
+    # If BSM appears on the side of an existing offset, that offset is cleared immediately.
+    self.controller.reset()
+    self.car_state.rightBlindspot = False
+    self.update(dt=0.2)
+    assert self.controller._bias > 0.0
+    self.car_state.leftBlindspot = True
+    assert self.update(dt=0.01) == 0.0
+    assert self.controller._bias == 0.0
+
     # Reverse the obstacle: now the escape is right and right BSM must veto it.
     self.controller.reset()
     self.radar.leadOne.yRel = 1.0
