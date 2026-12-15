@@ -16,6 +16,7 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
+from openpilot.sunnypilot.selfdrive.controls.lib.tesla_cutin_pre_decel import TeslaCutInPreDecelController
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -63,6 +64,9 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.fcw = False
     self.dt = dt
     self.allow_throttle = True
+    self.is_tesla = getattr(CP, "brand", getattr(CP, "carName", "")) == "tesla"
+    self.cutin_pre_decel = TeslaCutInPreDecelController()
+
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.a_cruise = init_a
@@ -147,6 +151,20 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop)]
+
+    # Tesla-only short pre-deceleration on a newly detected close cut-in.
+    _lead_one = sm['radarState'].leadOne
+    _cutin_on, _a_cutin = self.cutin_pre_decel.update(
+      v_ego=v_ego,
+      engaged=bool(sm['selfdriveState'].enabled) and self.is_tesla,
+      gas_pressed=bool(sm['carState'].gasPressed),
+      lead_status=bool(_lead_one.present),
+      d_rel=float(_lead_one.dRel),
+      v_rel=float(_lead_one.vRel),
+      dt=self.dt,
+    )
+    if _cutin_on:
+      candidates.append((_a_cutin, LongitudinalPlanSource.cruise, False))
     if is_e2e:
       candidates.append((output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e))
 
