@@ -38,13 +38,14 @@ class TeslaStockFcwAssistController:
       self.reset()
       return False, 0.0
 
+    hold_active = stock_fcw or self._hold_timer > 0.0
     if stock_fcw:
       self._hold_timer = FCW_HOLD_S
-    elif self._hold_timer > 0.0:
+    elif hold_active:
       self._hold_timer = max(0.0, self._hold_timer - dt)
 
     # Hold the FCW response through the complete OEM hold window.
-    if stock_fcw or self._hold_timer > 0.0:
+    if hold_active:
       self._a_cmd = max(FCW_A_CMD, self._a_cmd - FCW_JERK * dt)
       return True, self._a_cmd
 
