@@ -38,10 +38,13 @@ class TeslaStockFcwAssistController:
       self.reset()
       return False, 0.0
 
+    release_dt = 0.0
     if stock_fcw:
       self._hold_timer = FCW_HOLD_S
     elif self._hold_timer > 0.0:
-      self._hold_timer = max(0.0, self._hold_timer - dt)
+      hold_dt = min(self._hold_timer, dt)
+      self._hold_timer = max(0.0, self._hold_timer - hold_dt)
+      release_dt = dt - hold_dt
 
     # Follow the OEM warning with a short hold, then release at the same jerk limit.
     if stock_fcw or self._hold_timer > 0.0:
@@ -49,7 +52,7 @@ class TeslaStockFcwAssistController:
       return True, self._a_cmd
 
     if self._a_cmd < 0.0:
-      self._a_cmd = min(0.0, self._a_cmd + FCW_JERK * dt)
+      self._a_cmd = min(0.0, self._a_cmd + FCW_JERK * (release_dt if release_dt > 0.0 else dt))
       if self._a_cmd < -1e-3:
         return True, self._a_cmd
 
