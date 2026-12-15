@@ -29,6 +29,7 @@ from openpilot.system.hardware.power_monitoring import PowerMonitoring
 from openpilot.system.hardware.fan_controller import FanController
 from openpilot.system.hardware.chestnut.monitoring import chestnut_state_thread
 from openpilot.system.hardware.chestnut.status import ChestnutStatus
+from openpilot.system.hardware.chestnut.ejector import ChestnutEjector, ChestnutRecovery
 from openpilot.common.version import terms_version, training_version, get_build_metadata, terms_version_sp
 
 ThermalStatus = log.DeviceState.ThermalStatus
@@ -246,6 +247,8 @@ def hardware_thread(end_event, hw_queue) -> None:
   fan_controller = FanController(int(1./DT_HW))
   chestnut = Chestnut()
   chestnut_status = ChestnutStatus()
+  chestnut_ejector = ChestnutEjector(params)
+  chestnut_recovery = ChestnutRecovery(params)
   branch = get_short_branch()
 
   while not end_event.is_set():
@@ -316,6 +319,9 @@ def hardware_thread(end_event, hw_queue) -> None:
     chestnut_status.update(started_ts is None, branch, last_hw_state.usb_state, chestnut.failed,
                            params.get_bool("ChestnutLoading"), params.get("ChestnutActive"),
                            chestnut_state if chestnut_valid else None, set_offroad_alert_if_changed)
+    chestnut_ejector.update(started_ts is None, last_hw_state.usb_state, auto_power_down=False)
+    chestnut_recovery.update(started_ts is None, last_hw_state.usb_state,
+                             ejector_busy=(chestnut_ejector.thread is not None and chestnut_ejector.thread.is_alive()))
     # this subset is only used for offroad
     temp_sources = [
       msg.deviceState.memoryTempC,
