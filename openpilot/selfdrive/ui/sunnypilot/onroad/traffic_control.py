@@ -197,11 +197,48 @@ class TrafficControlRenderer(Widget):
     _latest_traffic_display_state = self.state
     _latest_traffic_display_frame = gui_app.frame
 
-  def _render(self, rect: rl.Rectangle) -> None:
-    if not self.state.visible:
+  def _render_cruise_speed_sign(self, icon: rl.Rectangle) -> None:
+    """Draw Tesla's current cruise set speed as a European-style limit sign."""
+    if not self.compact:
       return
 
+    sm = ui_state.sm
+    car_state_valid = bool(
+      sm.seen["carState"] and sm.alive["carState"] and sm.valid["carState"]
+    )
+    if not car_state_valid:
+      return
+
+    cruise = sm["carState"].cruiseState
+    cruise_speed = float(cruise.speedCluster)
+    if not bool(cruise.enabled) or cruise_speed <= 0.0:
+      return
+
+    speed_conversion = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
+    speed_text = str(round(cruise_speed * speed_conversion))
+
+    # Match the adjacent 40px traffic lamp while giving the speed value a
+    # larger, immediately recognizable circular sign.
+    sign_diameter = 64.0
+    sign_center = rl.Vector2(icon.x + icon.width + 8.0 + sign_diameter / 2,
+                             icon.y + icon.height / 2)
+    rl.draw_circle_v(sign_center, sign_diameter / 2, rl.Color(235, 0, 0, 255))
+    rl.draw_circle_v(sign_center, sign_diameter * 0.365, rl.Color(250, 250, 250, 255))
+
+    font_size = 37.0 if len(speed_text) <= 2 else 30.0
+    text_size = rl.measure_text_ex(self._speed_font, speed_text, font_size, 0)
+    text_position = rl.Vector2(
+      sign_center.x - text_size.x / 2,
+      sign_center.y - text_size.y / 2,
+    )
+    rl.draw_text_ex(self._speed_font, speed_text, text_position, font_size, 0, rl.Color(12, 12, 12, 255))
+
+  def _render(self, rect: rl.Rectangle) -> None:
     icon = traffic_card_rect(rect, self.compact)
+    if not self.state.visible:
+      # The cruise-speed sign is independent of traffic-light recognition.
+      self._render_cruise_speed_sign(icon)
+      return
     scale = icon.width / TRAFFIC_CARD_WIDTH
     # Main HUD traffic indicator: one circular lamp instead of a vertical
     # three-lamp traffic-light housing.
@@ -258,24 +295,5 @@ class TrafficControlRenderer(Widget):
     else:
       rl.draw_circle_v(center, radius, LAMP_OFF)
 
-    # Read Tesla's vehicle-reported cruise set speed (including its +5 update).
-    # This is not the road speed limit. Keep this display read-only.
-    if self.compact:
-      sm = ui_state.sm
-      car_state_valid = bool(
-        sm.seen["carState"] and sm.alive["carState"] and sm.valid["carState"]
-      )
-      if car_state_valid:
-        cruise = sm["carState"].cruiseState
-        cruise_speed = float(cruise.speedCluster)
-        if bool(cruise.enabled) and cruise_speed > 0.0:
-          speed_conversion = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
-          speed_text = str(round(cruise_speed * speed_conversion))
-          rl.draw_text_ex(
-            self._speed_font,
-            speed_text,
-            rl.Vector2(icon.x + icon.width + 8, icon.y + 7),
-            64,
-            0,
-            rl.WHITE,
-          )
+    # Read-only cruise speed sign; sourced from Tesla's vehicle-reported set speed.
+    self._render_cruise_speed_sign(icon)
