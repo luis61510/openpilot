@@ -21,6 +21,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.tesla_lead_dropout_pre_coast im
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_auto_personality import TeslaAutoPersonalityController
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_stock_fcw_assist import TeslaStockFcwAssistController
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_lead_pullaway_launch import TeslaLeadPullawayLaunchController
+from openpilot.sunnypilot.selfdrive.controls.lib.tesla_lead_brake_anticipation import TeslaLeadBrakeAnticipationController
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -74,6 +75,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.auto_personality = TeslaAutoPersonalityController()
     self.stock_fcw_assist = TeslaStockFcwAssistController()
     self.lead_pullaway_launch = TeslaLeadPullawayLaunchController()
+    self.lead_brake_anticipation = TeslaLeadBrakeAnticipationController()
 
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
@@ -195,6 +197,25 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     )
     if _dropout_on:
       candidates.append((_a_dropout, LongitudinalPlanSource.cruise, False))
+
+    # Tesla-only early pre-braking from a sustained, reliable radar lead deceleration estimate.
+    # This is a soft candidate only; the minimum-acceleration arbitration below preserves stronger MPC/E2E/FCW braking.
+    _brake_on, _a_lead_brake = self.lead_brake_anticipation.update(
+      v_ego=v_ego,
+      engaged=bool(sm['selfdriveState'].enabled) and self.is_tesla and not long_control_off,
+      sensors_valid=sm.all_checks(['radarState']) and bool(sm['carState'].canValid),
+      gas_pressed=bool(sm['carState'].gasPressed),
+      lead_present=bool(_lead_one.present),
+      d_rel=float(_lead_one.dRel),
+      v_rel=float(_lead_one.vRel),
+      a_lead=float(_lead_one.aLeadK),
+      lead_prob=float(_lead_one.modelProb),
+      stock_fcw=bool(sm['carState'].stockFcw),
+      force_decel=bool(sm['controlsState'].forceDecel),
+      dt=self.dt,
+    )
+    if _brake_on:
+      candidates.append((_a_lead_brake, LongitudinalPlanSource.cruise, False))
 
     # Tesla OEM forward-collision warning assistance is independent of cut-in and dropout toggles.
     _fcw_on, _a_fcw = self.stock_fcw_assist.update(

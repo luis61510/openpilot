@@ -64,6 +64,10 @@ class TeslaSettings(BrandSettings):
       tr(TITLES["TeslaLeadPullawayLaunchAssist"]),
       tr("In stop-and-go traffic below 12.6 km/h, gently assist when a valid radar lead is clearly pulling away. Requires positive MPC acceleration, no E2E stop/emergency braking, no driver throttle, and valid radar/model data. Uses a conservative 0.55–1.40 m/s² ramp with jerk limiting, capped below 20 km/h and 6 seconds. This C4 version does not include the optional P4 ultrasonic obstacle guard. Disabled by default."),
       param="TeslaLeadPullawayLaunchAssist")
+    self.lead_brake_anticipation_toggle = toggle_item_sp(
+      tr(TITLES["TeslaLeadBrakeAnticipation"]),
+      tr("On Tesla vehicles, add a brief, gentle pre-brake when a reliable radar lead is braking (8–65 m, lead probability ≥0.65, filtered lead acceleration ≤−0.8 m/s² for 0.15 s). Limited to about −0.25 to −0.85 m/s² with jerk limiting and a 2.5 s maximum window. Stronger MPC, E2E, FCW, and force-decel braking remain in control. Disabled by default."),
+      param="TeslaLeadBrakeAnticipation")
     self.blindspot_ambient_day_brightness = option_item_sp(
       param="TeslaBlindspotAmbientDayBrightness", title=lambda: tr(TITLES["TeslaBlindspotAmbientDayBrightness"]),
       description=tr("白天使用的百分比亮度，0–100%。"), **option_kwargs("TeslaBlindspotAmbientDayBrightness"), inline=True)
@@ -76,7 +80,7 @@ class TeslaSettings(BrandSettings):
                   self.control_profile.traffic_control_max_speed,
                   self.control_profile.settings_button, self.highway_blindspot_toggle,
                   self.visual_radar_side_avoidance_toggle, self.cutin_pre_decel_toggle,
-                  self.lead_dropout_pre_coast_toggle, self.auto_personality_toggle, self.auto_lane_change_smoothing_toggle, self.stock_fcw_assist_toggle, self.lead_pullaway_launch_toggle, self.blindspot_ambient_toggle,
+                  self.lead_dropout_pre_coast_toggle, self.auto_personality_toggle, self.auto_lane_change_smoothing_toggle, self.stock_fcw_assist_toggle, self.lead_pullaway_launch_toggle, self.lead_brake_anticipation_toggle, self.blindspot_ambient_toggle,
                   self.blindspot_ambient_day_brightness, self.blindspot_ambient_brightness]
 
   def update_settings(self):
@@ -112,6 +116,7 @@ class TeslaSettings(BrandSettings):
     self.auto_lane_change_smoothing_toggle.action_item.set_enabled(ui_state.is_offroad())
     self.stock_fcw_assist_toggle.action_item.set_enabled(ui_state.is_offroad())
     self.lead_pullaway_launch_toggle.action_item.set_enabled(ui_state.is_offroad())
+    self.lead_brake_anticipation_toggle.action_item.set_enabled(ui_state.is_offroad())
     self.blindspot_ambient_brightness.action_item.set_enabled(ui_state.params.get_bool("TeslaBlindspotAmbientEnabled"))
     self.blindspot_ambient_day_brightness.action_item.set_enabled(ui_state.params.get_bool("TeslaBlindspotAmbientEnabled"))
 
