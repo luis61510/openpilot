@@ -21,6 +21,10 @@ class TeslaHighwayBlindspotAvoidance:
   def reset(self):
     self._bias = 0.0
 
+  @property
+  def has_bias(self) -> bool:
+    return abs(self._bias) > 1e-9
+
   def update(
     self,
     v_ego: float,

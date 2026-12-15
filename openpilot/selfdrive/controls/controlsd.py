@@ -183,7 +183,7 @@ class Controls(ControlsExt):
       lat_active=CC.latActive,
       lane_change_active=model_v2.meta.laneChangeState != LaneChangeState.off,
       base_curvature=self.desired_curvature,
-      enabled=self.visual_radar_side_avoidance_enabled,
+      enabled=self.visual_radar_side_avoidance_enabled and not self.side_blindspot_avoidance.has_bias,
       dt=DT_CTRL,
     )
     base_curvature = self.desired_curvature

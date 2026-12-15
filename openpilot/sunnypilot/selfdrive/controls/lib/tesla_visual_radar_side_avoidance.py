@@ -215,17 +215,15 @@ class TeslaVisualRadarSideAvoidance:
       self.reset()
       return base_curvature
 
-    # These conditions hand priority to the driver, lane-change logic, or the
-    # independent Tesla blindspot controller. Clear this controller's stored
-    # bias immediately so the two steering assists cannot overlap.
-    if (lane_change_active or car_state.leftBlinker or car_state.rightBlinker
-        or car_state.steeringPressed or car_state.leftBlindspot or car_state.rightBlindspot):
-      self.reset()
-      return base_curvature
-
     speed_kph = float(car_state.vEgo) * CV.MS_TO_KPH
     safe_to_consider = (
       OBS_MIN_V_KPH <= speed_kph <= OBS_MAX_V_KPH
+      and not lane_change_active
+      and not bool(car_state.leftBlinker)
+      and not bool(car_state.rightBlinker)
+      and not bool(car_state.steeringPressed)
+      and not bool(car_state.leftBlindspot)
+      and not bool(car_state.rightBlindspot)
       and abs(base_curvature) < OBS_MAX_BASE_CURV
     )
 
