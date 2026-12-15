@@ -17,6 +17,7 @@ from openpilot.common.swaglog import cloudlog
 
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_cutin_pre_decel import TeslaCutInPreDecelController
+from openpilot.sunnypilot.selfdrive.controls.lib.tesla_lead_dropout_pre_coast import TeslaLeadDropoutPreCoastController
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -66,6 +67,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.allow_throttle = True
     self.is_tesla = getattr(CP, "brand", getattr(CP, "carName", "")) == "tesla"
     self.cutin_pre_decel = TeslaCutInPreDecelController()
+    self.lead_dropout_pre_coast = TeslaLeadDropoutPreCoastController()
 
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
@@ -165,6 +167,22 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     )
     if _cutin_on:
       candidates.append((_a_cutin, LongitudinalPlanSource.cruise, False))
+
+    # Tesla-only brief pre-coast when a recently tracked approaching lead temporarily drops out.
+    _leads_v3 = sm['modelV2'].leadsV3
+    _lead_prob = float(_leads_v3[0].prob) if len(_leads_v3) > 0 else 0.0
+    _dropout_on, _a_dropout = self.lead_dropout_pre_coast.update(
+      v_ego=v_ego,
+      engaged=bool(sm['selfdriveState'].enabled) and self.is_tesla,
+      gas_pressed=bool(sm['carState'].gasPressed),
+      lead_status=bool(_lead_one.present),
+      v_rel=float(_lead_one.vRel),
+      e2e_a=float(sm['modelV2'].action.desiredAcceleration),
+      lead_prob=_lead_prob,
+      dt=self.dt,
+    )
+    if _dropout_on:
+      candidates.append((_a_dropout, LongitudinalPlanSource.cruise, False))
     if is_e2e:
       candidates.append((output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e))
 
