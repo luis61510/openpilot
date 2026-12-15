@@ -19,6 +19,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import Lon
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_cutin_pre_decel import TeslaCutInPreDecelController
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_lead_dropout_pre_coast import TeslaLeadDropoutPreCoastController
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_auto_personality import TeslaAutoPersonalityController
+from openpilot.sunnypilot.selfdrive.controls.lib.tesla_stock_fcw_assist import TeslaStockFcwAssistController
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -70,6 +71,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.cutin_pre_decel = TeslaCutInPreDecelController()
     self.lead_dropout_pre_coast = TeslaLeadDropoutPreCoastController()
     self.auto_personality = TeslaAutoPersonalityController()
+    self.stock_fcw_assist = TeslaStockFcwAssistController()
 
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
@@ -191,6 +193,17 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     )
     if _dropout_on:
       candidates.append((_a_dropout, LongitudinalPlanSource.cruise, False))
+
+    # Tesla OEM forward-collision warning assistance is independent of cut-in and dropout toggles.
+    _fcw_on, _a_fcw = self.stock_fcw_assist.update(
+      v_ego=v_ego,
+      engaged=bool(sm['selfdriveState'].enabled) and self.is_tesla and not long_control_off,
+      gas_pressed=bool(sm['carState'].gasPressed),
+      stock_fcw=bool(sm['carState'].stockFcw),
+      dt=self.dt,
+    )
+    if _fcw_on:
+      candidates.append((_a_fcw, LongitudinalPlanSource.cruise, False))
     if is_e2e:
       candidates.append((output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e))
 
