@@ -22,6 +22,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.tesla_auto_personality import T
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_stock_fcw_assist import TeslaStockFcwAssistController
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_lead_pullaway_launch import TeslaLeadPullawayLaunchController
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_lead_brake_anticipation import TeslaLeadBrakeAnticipationController
+from openpilot.sunnypilot.selfdrive.controls.lib.tesla_curve_speed import TeslaCurveSpeedController
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -76,6 +77,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.stock_fcw_assist = TeslaStockFcwAssistController()
     self.lead_pullaway_launch = TeslaLeadPullawayLaunchController()
     self.lead_brake_anticipation = TeslaLeadBrakeAnticipationController()
+    self.curve_speed = TeslaCurveSpeedController(dt)
 
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
@@ -124,6 +126,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       self.v_desired_filter.x = v_ego
       self.output_a_target = np.clip(sm['carState'].aEgo, ACCEL_MIN, ACCEL_MAX)
       self.a_cruise = self.output_a_target
+      self.curve_speed.reset()
 
     # Prevent divergence, smooth in current v_ego
     self.v_desired_filter.x = max(0.0, self.v_desired_filter.update(v_ego))
@@ -166,6 +169,18 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop)]
+
+    # Tesla-only curve-speed assist: use the model's predicted yaw rate and speed.
+    # It contributes a bounded soft candidate in both E2E and cruise operation;
+    # lower MPC/E2E/FCW acceleration requests remain dominant in min arbitration.
+    if self.is_tesla and bool(sm['selfdriveState'].enabled) and not long_control_off:
+      _orientation = sm['carControl'].orientationNED
+      _roll = float(_orientation[0]) if len(_orientation) == 3 else 0.0
+      _curve_offset = self.curve_speed.update(sm['modelV2'], _roll)
+      if _curve_offset < -1e-3:
+        candidates.append((self.a_cruise + _curve_offset, LongitudinalPlanSource.cruise, False))
+    else:
+      self.curve_speed.reset()
 
     # Tesla-only short pre-deceleration on a newly detected close cut-in.
     _lead_one = sm['radarState'].leadOne
