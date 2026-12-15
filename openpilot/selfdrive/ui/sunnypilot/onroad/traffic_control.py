@@ -217,13 +217,13 @@ class TrafficControlRenderer(Widget):
     speed_conversion = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
     speed_text = str(round(cruise_speed * speed_conversion))
 
-    # Match the adjacent 40px traffic lamp while giving the speed value a
-    # larger, immediately recognizable circular sign.
-    sign_diameter = 64.0
+    # Enlarge the sign and its white center so the red border stays clear
+    # of the digits, including wider three-digit speed values.
+    sign_diameter = 72.0
     sign_center = rl.Vector2(icon.x + icon.width + 8.0 + sign_diameter / 2,
                              icon.y + icon.height / 2)
     rl.draw_circle_v(sign_center, sign_diameter / 2, rl.Color(235, 0, 0, 255))
-    rl.draw_circle_v(sign_center, sign_diameter * 0.365, rl.Color(250, 250, 250, 255))
+    rl.draw_circle_v(sign_center, sign_diameter * 0.40, rl.Color(250, 250, 250, 255))
 
     font_size = 37.0 if len(speed_text) <= 2 else 30.0
     text_size = rl.measure_text_ex(self._speed_font, speed_text, font_size, 0)
