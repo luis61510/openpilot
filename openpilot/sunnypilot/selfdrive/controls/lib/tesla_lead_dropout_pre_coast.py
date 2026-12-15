@@ -42,6 +42,7 @@ class TeslaLeadDropoutPreCoastController:
     engaged: bool,
     gas_pressed: bool,
     lead_status: bool,
+    d_rel: float,
     v_rel: float,
     e2e_a: float,
     lead_prob: float,
@@ -55,7 +56,7 @@ class TeslaLeadDropoutPreCoastController:
       return False, 0.0
 
     # Keep a short memory only of a confirmed, meaningfully approaching radar lead.
-    if lead_status and -2.0 < 0.0 and v_rel <= DROPOUT_MAX_V_REL:
+    if lead_status and 0.5 < d_rel < DROPOUT_MAX_D_REL and v_rel <= DROPOUT_MAX_V_REL:
       self._recent_approach_timer = DROPOUT_RECENT_LOCK_S
       self._dropout_timer = 0.0
       self._a_cmd = 0.0
@@ -69,17 +70,14 @@ class TeslaLeadDropoutPreCoastController:
 
     self._recent_approach_timer = max(0.0, self._recent_approach_timer - dt)
 
-    corroborated_dropout = (
-      self._recent_approach_timer > 0.0
-      and lead_prob >= DROPOUT_MIN_PROB
-      and e2e_a <= DROPOUT_MAX_E2E_A
-    )
-    if corroborated_dropout and self._dropout_timer <= 0.0:
-      self._dropout_timer = DROPOUT_HOLD_S
-    elif not corroborated_dropout:
+    # Start a bounded pre-coast window only when both independent signals agree.
+    if (self._recent_approach_timer > 0.0
+        and lead_prob >= DROPOUT_MIN_PROB and e2e_a <= DROPOUT_MAX_E2E_A):
+      if self._dropout_timer <= 0.0:
+        self._dropout_timer = DROPOUT_HOLD_S
+    elif e2e_a > -0.05:
       self._dropout_timer = 0.0
       self._a_cmd = 0.0
-      return False, 0.0
 
     if self._dropout_timer > 0.0:
       self._dropout_timer = max(0.0, self._dropout_timer - dt)

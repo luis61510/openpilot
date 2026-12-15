@@ -176,6 +176,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       engaged=bool(sm['selfdriveState'].enabled) and self.is_tesla,
       gas_pressed=bool(sm['carState'].gasPressed),
       lead_status=bool(_lead_one.present),
+      d_rel=float(_lead_one.dRel),
       v_rel=float(_lead_one.vRel),
       e2e_a=float(sm['modelV2'].action.desiredAcceleration),
       lead_prob=_lead_prob,

@@ -27,6 +27,7 @@ class TestTeslaLeadDropoutPreCoast(OpenpilotTestCase):
       "engaged": True,
       "gas_pressed": False,
       "lead_status": True,
+      "d_rel": 24.0,
       "v_rel": -2.5,
       "e2e_a": -0.4,
       "lead_prob": 0.5,
@@ -89,7 +90,7 @@ class TestTeslaLeadDropoutPreCoast(OpenpilotTestCase):
   def test_hold_window_expires(self):
     self.update()
     self.update(lead_status=False)
-    for _ in range(40):
+    for _ in range(60):
       active, accel = self.update(lead_status=False)
     assert not active
     assert accel == 0.0
