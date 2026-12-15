@@ -10,7 +10,7 @@ LABELS = {
  'DynamicAutoStock': 'Dynamic Stock ACC', 'DynamicAutoStockBlinkerToSP': 'Turn Signal to SP Longitudinal',
  'DynamicAutoStockCurveToSP': 'Curve to SP Longitudinal',
  'TeslaTrafficSignalControlEnabled': 'Traffic Light Control',
- 'TeslaBlindspotAmbientEnabled': 'Blindspot Ambient Lights', 'TeslaHighwayBlindspotAvoidance': 'Highway Blindspot Steering Assist', 'AccelPersonalityEnabled': 'TN Accel Personality',
+ 'TeslaBlindspotAmbientEnabled': 'Blindspot Ambient Lights', 'TeslaHighwayBlindspotAvoidance': 'Highway Blindspot Steering Assist', 'TeslaVisualRadarSideAvoidance': 'Visual/Radar Side Obstacle Avoidance', 'AccelPersonalityEnabled': 'TN Accel Personality',
  'TeslaARS408Radar': 'Radar Source', 'TeslaMadsScreenButton': 'MADS Touch Gesture',
  'AccelPersonality': 'TN Accel Profile', 'DynamicAutoStockSpeedKph': 'Stock ACC Entry Speed',
  'DynamicAutoStockSpeedLowKph': 'Stock ACC Exit Speed', 'TeslaTrafficStopReference': 'Traffic Light Stop Distance',
@@ -31,7 +31,7 @@ TITLES = {
   'DynamicAutoStockSpeedKph': tr_noop('Speed Threshold High'), 'DynamicAutoStockSpeedLowKph': tr_noop('Speed Threshold Low'),
   'TeslaARS408Radar': tr_noop('Tesla Radar Backend'), 'TeslaTrafficSignalControlEnabled': tr_noop('Traffic Light Control (Experimental)'),
   'TeslaTrafficStopReference': tr_noop('Traffic Light Stop Reference'), 'TeslaTrafficControlMaxSpeed': tr_noop('Traffic Light Control Maximum Speed'),
-  'TeslaBlindspotAmbientEnabled': tr_noop('盲区联动氛围灯'), 'TeslaHighwayBlindspotAvoidance': tr_noop('Highway Blindspot Steering Assist'), 'TeslaBlindspotAmbientDayBrightness': tr_noop('盲区氛围灯：白天亮度'),
+  'TeslaBlindspotAmbientEnabled': tr_noop('盲区联动氛围灯'), 'TeslaHighwayBlindspotAvoidance': tr_noop('Highway Blindspot Steering Assist'), 'TeslaVisualRadarSideAvoidance': tr_noop('Visual/Radar Side Obstacle Avoidance'), 'TeslaBlindspotAmbientDayBrightness': tr_noop('盲区氛围灯：白天亮度'),
   'TeslaBlindspotAmbientBrightness': tr_noop('盲区氛围灯：夜间亮度'),
   'TeslaSpeedWheelStep': tr_noop('OP Speed Wheel Step'), 'AccelPersonality': tr_noop('TN Accel Profile'),
   'AccelPersonalityEnabled': tr_noop('TN Accel Personality'),
@@ -41,7 +41,7 @@ BOOL_KEYS = (
   'TeslaCoopSteering', 'TeslaTouchLongitudinalSwitch', 'TeslaApHybrid',
   'TeslaDynamicApLongitudinal', 'DynamicAutoStock', 'DynamicAutoStockBlinkerToSP',
   'DynamicAutoStockCurveToSP', 'TeslaTrafficSignalControlEnabled',
-  'TeslaBlindspotAmbientEnabled', 'TeslaHighwayBlindspotAvoidance', 'AccelPersonalityEnabled',
+  'TeslaBlindspotAmbientEnabled', 'TeslaHighwayBlindspotAvoidance', 'TeslaVisualRadarSideAvoidance', 'AccelPersonalityEnabled',
 )
 RANGES = {
   'DynamicAutoStockSpeedKph': (40, 120, 5, 'km/h', 1),

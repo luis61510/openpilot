@@ -14,6 +14,7 @@ from opendbc.car.car_helpers import interfaces
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_highway_blindspot import TeslaHighwayBlindspotAvoidance
+from openpilot.sunnypilot.selfdrive.controls.lib.tesla_visual_radar_side_avoidance import TeslaVisualRadarSideAvoidance
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
@@ -56,6 +57,9 @@ class Controls(ControlsExt):
     self.side_blindspot_avoidance = TeslaHighwayBlindspotAvoidance()
     self.side_blindspot_enabled = self.params.get_bool("TeslaHighwayBlindspotAvoidance")
     self._side_blindspot_param_counter = 0
+    self.visual_radar_side_avoidance = TeslaVisualRadarSideAvoidance()
+    self.visual_radar_side_avoidance_enabled = self.params.get_bool("TeslaVisualRadarSideAvoidance")
+    self._visual_radar_side_avoidance_param_counter = 0
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -80,6 +84,10 @@ class Controls(ControlsExt):
     if self._side_blindspot_param_counter >= 100:
       self.side_blindspot_enabled = self.params.get_bool("TeslaHighwayBlindspotAvoidance")
       self._side_blindspot_param_counter = 0
+    self._visual_radar_side_avoidance_param_counter += 1
+    if self._visual_radar_side_avoidance_param_counter >= 100:
+      self.visual_radar_side_avoidance_enabled = self.params.get_bool("TeslaVisualRadarSideAvoidance")
+      self._visual_radar_side_avoidance_param_counter = 0
     if self.sm.updated["extrinsicsCalibration"]:
       self.pose_calibrator.feed_extrinsics_calibration(self.sm['extrinsicsCalibration'])
     if self.sm.updated["deviceMotion"]:
@@ -168,6 +176,20 @@ class Controls(ControlsExt):
     base_curvature = self.desired_curvature
     self.desired_curvature, side_curvature_limited = clip_curvature(CS.vEgo, base_curvature, side_avoid_curvature, lp.roll)
     curvature_limited = curvature_limited or side_curvature_limited
+    visual_radar_curvature = self.visual_radar_side_avoidance.update(
+      car_state=CS,
+      model_v2=model_v2 if self.sm.valid['modelV2'] else None,
+      radar_state=self.sm['radarState'] if self.sm.valid['radarState'] else None,
+      lat_active=CC.latActive,
+      lane_change_active=model_v2.meta.laneChangeState != LaneChangeState.off,
+      base_curvature=self.desired_curvature,
+      enabled=self.visual_radar_side_avoidance_enabled,
+      dt=DT_CTRL,
+    )
+    base_curvature = self.desired_curvature
+    self.desired_curvature, visual_radar_curvature_limited = clip_curvature(
+      CS.vEgo, base_curvature, visual_radar_curvature, lp.roll)
+    curvature_limited = curvature_limited or visual_radar_curvature_limited
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 
     actuators.curvature = self.desired_curvature

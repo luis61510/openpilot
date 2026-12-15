@@ -36,6 +36,10 @@ class TeslaSettings(BrandSettings):
       tr(TITLES["TeslaHighwayBlindspotAvoidance"]),
       tr("Above 60 km/h, apply a small in-lane steering bias away from a single-side Tesla blindspot warning. Disabled by default; suppressed during lane changes, turn signals, driver steering, both-side warnings, and tighter curves."),
       param="TeslaHighwayBlindspotAvoidance")
+    self.visual_radar_side_avoidance_toggle = toggle_item_sp(
+      tr(TITLES["TeslaVisualRadarSideAvoidance"]),
+      tr("Use radar and vision leads with lane-line and road-edge clearance to make a small in-lane offset around a slow or encroaching roadside obstacle. 20–80 km/h only; disabled by default; suppressed during lane changes, turn signals, driver steering, either blindspot warning, tight curves, or insufficient clearance. Does not use P4 sensors."),
+      param="TeslaVisualRadarSideAvoidance")
     self.blindspot_ambient_day_brightness = option_item_sp(
       param="TeslaBlindspotAmbientDayBrightness", title=lambda: tr(TITLES["TeslaBlindspotAmbientDayBrightness"]),
       description=tr("白天使用的百分比亮度，0–100%。"), **option_kwargs("TeslaBlindspotAmbientDayBrightness"), inline=True)
@@ -46,7 +50,8 @@ class TeslaSettings(BrandSettings):
                   self.mads_screen_button, self.control_profile.traffic_control_mode,
                   self.control_profile.traffic_stop_reference,
                   self.control_profile.traffic_control_max_speed,
-                  self.control_profile.settings_button, self.highway_blindspot_toggle, self.blindspot_ambient_toggle,
+                  self.control_profile.settings_button, self.highway_blindspot_toggle,
+                  self.visual_radar_side_avoidance_toggle, self.blindspot_ambient_toggle,
                   self.blindspot_ambient_day_brightness, self.blindspot_ambient_brightness]
 
   def update_settings(self):
@@ -75,6 +80,7 @@ class TeslaSettings(BrandSettings):
 
     self.control_profile.update_settings()
     self.highway_blindspot_toggle.action_item.set_enabled(ui_state.is_offroad())
+    self.visual_radar_side_avoidance_toggle.action_item.set_enabled(ui_state.is_offroad())
     self.blindspot_ambient_brightness.action_item.set_enabled(ui_state.params.get_bool("TeslaBlindspotAmbientEnabled"))
     self.blindspot_ambient_day_brightness.action_item.set_enabled(ui_state.params.get_bool("TeslaBlindspotAmbientEnabled"))
 
