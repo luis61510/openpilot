@@ -15,6 +15,7 @@ from opendbc.car.vehicle_model import VehicleModel
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_highway_blindspot import TeslaHighwayBlindspotAvoidance
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_visual_radar_side_avoidance import TeslaVisualRadarSideAvoidance
+from openpilot.sunnypilot.selfdrive.controls.lib.tesla_auto_lane_change_smoothing import TeslaAutoLaneChangeSmoothing, limit_curvature_rate
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
@@ -60,6 +61,9 @@ class Controls(ControlsExt):
     self.visual_radar_side_avoidance = TeslaVisualRadarSideAvoidance()
     self.visual_radar_side_avoidance_enabled = self.params.get_bool("TeslaVisualRadarSideAvoidance")
     self._visual_radar_side_avoidance_param_counter = 0
+    self.auto_lane_change_smoothing = TeslaAutoLaneChangeSmoothing()
+    self.auto_lane_change_smoothing_enabled = self.params.get_bool("TeslaAutoLaneChangeSmoothing")
+    self._auto_lane_change_smoothing_param_counter = 0
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -88,6 +92,10 @@ class Controls(ControlsExt):
     if self._visual_radar_side_avoidance_param_counter >= 100:
       self.visual_radar_side_avoidance_enabled = self.params.get_bool("TeslaVisualRadarSideAvoidance")
       self._visual_radar_side_avoidance_param_counter = 0
+    self._auto_lane_change_smoothing_param_counter += 1
+    if self._auto_lane_change_smoothing_param_counter >= 100:
+      self.auto_lane_change_smoothing_enabled = self.params.get_bool("TeslaAutoLaneChangeSmoothing")
+      self._auto_lane_change_smoothing_param_counter = 0
     if self.sm.updated["extrinsicsCalibration"]:
       self.pose_calibrator.feed_extrinsics_calibration(self.sm['extrinsicsCalibration'])
     if self.sm.updated["deviceMotion"]:
@@ -159,6 +167,7 @@ class Controls(ControlsExt):
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+    previous_desired_curvature = self.desired_curvature
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     side_avoid_curvature = self.side_blindspot_avoidance.update(
       v_ego=CS.vEgo,
@@ -190,6 +199,21 @@ class Controls(ControlsExt):
     self.desired_curvature, visual_radar_curvature_limited = clip_curvature(
       CS.vEgo, base_curvature, visual_radar_curvature, lp.roll)
     curvature_limited = curvature_limited or visual_radar_curvature_limited
+    if getattr(self.CP, "carName", "") == "tesla" and not self.sm.valid['lateralManeuverPlan']:
+      jerk_factor = self.auto_lane_change_smoothing.update(
+        v_ego=CS.vEgo,
+        lane_change_state=model_v2.meta.laneChangeState,
+        lane_change_direction=model_v2.meta.laneChangeDirection,
+        lat_active=CC.latActive,
+        enabled=self.auto_lane_change_smoothing_enabled,
+        new_curvature=self.desired_curvature,
+        previous_curvature=previous_desired_curvature,
+        dt=DT_CTRL,
+      )
+      self.desired_curvature = limit_curvature_rate(
+        CS.vEgo, previous_desired_curvature, self.desired_curvature, jerk_factor, DT_CTRL)
+    else:
+      self.auto_lane_change_smoothing.reset()
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 
     actuators.curvature = self.desired_curvature
