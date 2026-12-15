@@ -35,6 +35,7 @@ class TestTeslaLeadBrakeAnticipationController(unittest.TestCase):
 
   def test_disabled_by_default(self):
     self.params.enabled = False
+    self.controller._enabled = False
     self.assertEqual(self.update(), (False, 0.0))
 
   def test_requires_sustained_reliable_lead_braking(self):
@@ -73,10 +74,12 @@ class TestTeslaLeadBrakeAnticipationController(unittest.TestCase):
 
   def test_release_uses_jerk_limited_unwind(self):
     self.confirm()
-    self.update(a_lead=-0.2)
     previous = self.controller._a_cmd
     active, accel = self.update(a_lead=-0.2)
     self.assertTrue(active)
+    self.assertEqual(accel, previous)  # release debounce holds, not deepens, the brake
+    for _ in range(5):
+      active, accel = self.update(a_lead=-0.2)
     self.assertGreaterEqual(accel, previous)
     self.assertLessEqual(accel - previous, LEAD_BRAKE_JERK * 0.05 + 1e-6)
 

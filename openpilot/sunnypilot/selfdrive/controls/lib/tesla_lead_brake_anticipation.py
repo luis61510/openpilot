@@ -35,6 +35,7 @@ class TeslaLeadBrakeAnticipationController:
     self._confirm_s = 0.0
     self._release_s = 0.0
     self._active_timer = 0.0
+    self._trigger_latched = False
     self._a_cmd = 0.0
 
   def _refresh_config(self):
@@ -46,6 +47,7 @@ class TeslaLeadBrakeAnticipationController:
     self._confirm_s = 0.0
     self._release_s = 0.0
     self._active_timer = 0.0
+    self._trigger_latched = False
     self._a_cmd = 0.0
 
   @staticmethod
@@ -71,30 +73,49 @@ class TeslaLeadBrakeAnticipationController:
       return False, 0.0
 
     braking_lead = a_lead <= LEAD_BRAKE_TRIGGER_A and v_rel <= LEAD_BRAKE_MIN_V_REL
-    if self._active_timer <= 0.0:
-      if braking_lead:
-        self._confirm_s += dt
-        if self._confirm_s >= LEAD_BRAKE_CONFIRM_S:
-          self._active_timer = LEAD_BRAKE_MAX_HOLD_S
-          self._release_s = 0.0
-      else:
-        self._confirm_s = 0.0
-    else:
+    release_signal = a_lead > LEAD_BRAKE_RELEASE_A or v_rel > 0.8
+
+    if self._active_timer > 0.0:
       self._active_timer = max(0.0, self._active_timer - dt)
-      if a_lead > LEAD_BRAKE_RELEASE_A or v_rel > 0.8:
+      if release_signal:
         self._release_s += dt
       else:
         self._release_s = 0.0
       if self._release_s >= LEAD_BRAKE_RELEASE_S:
         self._active_timer = 0.0
+        self._trigger_latched = False
+        self._confirm_s = 0.0
+    elif self._trigger_latched:
+      # Do not repeatedly retrigger on one continuous braking event after the
+      # bounded assistance window expires. Rearm only after the lead releases.
+      if release_signal:
+        self._release_s += dt
+        if self._release_s >= LEAD_BRAKE_RELEASE_S:
+          self._trigger_latched = False
+          self._confirm_s = 0.0
+      else:
+        self._release_s = 0.0
+    else:
+      if braking_lead:
+        self._confirm_s += dt
+        if self._confirm_s >= LEAD_BRAKE_CONFIRM_S:
+          self._active_timer = LEAD_BRAKE_MAX_HOLD_S
+          self._trigger_latched = True
+          self._release_s = 0.0
+          self._confirm_s = 0.0
+      else:
+        self._confirm_s = 0.0
 
     if self._active_timer > 0.0:
-      target = self._target_accel(a_lead, d_rel)
-      step = LEAD_BRAKE_JERK * dt
-      if target < self._a_cmd:
-        self._a_cmd = max(target, self._a_cmd - step)
-      else:
-        self._a_cmd = min(target, self._a_cmd + step)
+      # During the short release debounce, hold the current command rather than
+      # recomputing a brake target from a lead estimate that has already eased.
+      if not release_signal:
+        target = self._target_accel(a_lead, d_rel)
+        step = LEAD_BRAKE_JERK * dt
+        if target < self._a_cmd:
+          self._a_cmd = max(target, self._a_cmd - step)
+        else:
+          self._a_cmd = min(target, self._a_cmd + step)
       return True, self._a_cmd
 
     # Smoothly release the added pre-braking; MPC can independently keep braking.
