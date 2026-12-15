@@ -41,9 +41,11 @@ class TestTeslaStockFcwAssistController(unittest.TestCase):
     for _ in range(30):
       self.update(fcw=True)
     before = self.controller._a_cmd
-    self.update(fcw=False, dt=FCW_HOLD_S + 0.05)
+    self.update(fcw=False, dt=FCW_HOLD_S)
+    self.assertAlmostEqual(self.controller._a_cmd, before)
+    self.update(fcw=False, dt=0.05)
     self.assertGreater(self.controller._a_cmd, before)
-    self.assertLessEqual(self.controller._a_cmd - before, FCW_JERK * (FCW_HOLD_S + 0.05) + 1e-6)
+    self.assertLessEqual(self.controller._a_cmd - before, FCW_JERK * 0.05 + 1e-6)
 
   def test_gas_override_resets_assist(self):
     self.update(fcw=True)
