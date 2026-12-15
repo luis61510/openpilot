@@ -29,6 +29,7 @@ INITIALIZATION_KEYS = (
   "TeslaApHybrid",
   "TeslaDynamicApLongitudinal",
   "TeslaTouchLongitudinalSwitch",
+  "TeslaSpeedWheelStep",
 )
 
 

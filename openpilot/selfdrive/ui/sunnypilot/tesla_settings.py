@@ -14,7 +14,7 @@ LABELS = {
  'TeslaARS408Radar': 'Radar Source', 'TeslaMadsScreenButton': 'MADS Touch Gesture',
  'AccelPersonality': 'TN Accel Profile', 'DynamicAutoStockSpeedKph': 'Stock ACC Entry Speed',
  'DynamicAutoStockSpeedLowKph': 'Stock ACC Exit Speed', 'TeslaTrafficStopReference': 'Traffic Light Stop Distance',
- 'TeslaTrafficControlMaxSpeed': 'Traffic Control Max Speed',
+ 'TeslaTrafficControlMaxSpeed': 'Traffic Control Max Speed', 'TeslaSpeedWheelStep': 'OP Speed Wheel Step',
  'TeslaBlindspotAmbientDayBrightness': 'Blindspot Day Brightness', 'TeslaBlindspotAmbientBrightness': 'Blindspot Night Brightness',
  't_follow_relaxed': 'Relaxed Follow Time', 't_follow_standard': 'Standard Follow Time', 't_follow_aggressive': 'Aggressive Follow Time',
  'x_ego_obstacle_cost': 'Obstacle Cost', 'j_ego_cost': 'Jerk Cost', 'a_change_cost': 'Accel Change Cost',
@@ -32,7 +32,8 @@ TITLES = {
   'TeslaARS408Radar': tr_noop('Tesla Radar Backend'), 'TeslaTrafficSignalControlEnabled': tr_noop('Traffic Light Control (Experimental)'),
   'TeslaTrafficStopReference': tr_noop('Traffic Light Stop Reference'), 'TeslaTrafficControlMaxSpeed': tr_noop('Traffic Light Control Maximum Speed'),
   'TeslaBlindspotAmbientEnabled': tr_noop('盲区联动氛围灯'), 'TeslaBlindspotAmbientDayBrightness': tr_noop('盲区氛围灯：白天亮度'),
-  'TeslaBlindspotAmbientBrightness': tr_noop('盲区氛围灯：夜间亮度'), 'AccelPersonality': tr_noop('TN Accel Profile'),
+  'TeslaBlindspotAmbientBrightness': tr_noop('盲区氛围灯：夜间亮度'),
+  'TeslaSpeedWheelStep': tr_noop('OP Speed Wheel Step'), 'AccelPersonality': tr_noop('TN Accel Profile'),
   'AccelPersonalityEnabled': tr_noop('TN Accel Personality'),
 }
 
@@ -53,6 +54,7 @@ RANGES = {
 CHOICES = {
   'TeslaARS408Radar': [('OEM', 0), ('ARS408', 1), ('Off', 2)],
   'TeslaMadsScreenButton': [('Off', 0), ('3-Finger', 1), ('5-Finger', 2)],
+  'TeslaSpeedWheelStep': [('+1', 0), ('+5', 1)],
   'AccelPersonality': [('Eco', 0), ('Normal', 1), ('Sport', 2)],
 }
 
