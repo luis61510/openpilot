@@ -62,7 +62,7 @@ class TeslaSettings(BrandSettings):
       param="TeslaStockFcwAssist")
     self.lead_pullaway_launch_toggle = toggle_item_sp(
       tr(TITLES["TeslaLeadPullawayLaunchAssist"]),
-      tr("In stop-and-go traffic below 12.6 km/h, gently assist when a valid radar lead is clearly pulling away. Requires positive MPC acceleration, no E2E stop/emergency braking, no driver throttle, and valid radar/model data. Uses a conservative 0.55–1.40 m/s² ramp with jerk limiting, capped below 20 km/h and 6 seconds. This C4 version does not include the optional P4 ultrasonic obstacle guard. Disabled by default."),
+      tr("In stop-and-go traffic below 12.6 km/h, gently assist when a valid radar lead is clearly pulling away. Launch acceleration ramps up and naturally tapers back to zero when the pull-away phase ends. Any MPC/E2E braking, stop request, FCW, force-decel, driver throttle, closing gap, or invalid sensor state cancels the positive assist immediately. C4 version; no P4 ultrasonic guard. Disabled by default."),
       param="TeslaLeadPullawayLaunchAssist")
     self.lead_brake_anticipation_toggle = toggle_item_sp(
       tr(TITLES["TeslaLeadBrakeAnticipation"]),
