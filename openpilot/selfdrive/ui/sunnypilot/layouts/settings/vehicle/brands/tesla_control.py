@@ -90,12 +90,12 @@ class TeslaControlSettingsLayout(Widget):
       description=tr("Return a configured dynamic mode to sunnypilot below this speed."),
     )
     self.items = [
+      self.speed_wheel_step,
       self.planner_settings,
       self.touch_longitudinal_switch,
       self.ap_hybrid,
       self.dynamic_ap_longitudinal,
       self.dynamic_auto_stock,
-      self.speed_wheel_step,
       self.blinker_to_sp,
       self.curve_to_sp,
       self.speed_high,
