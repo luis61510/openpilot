@@ -20,6 +20,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.tesla_cutin_pre_decel import Te
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_lead_dropout_pre_coast import TeslaLeadDropoutPreCoastController
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_auto_personality import TeslaAutoPersonalityController
 from openpilot.sunnypilot.selfdrive.controls.lib.tesla_stock_fcw_assist import TeslaStockFcwAssistController
+from openpilot.sunnypilot.selfdrive.controls.lib.tesla_lead_pullaway_launch import TeslaLeadPullawayLaunchController
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -72,6 +73,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.lead_dropout_pre_coast = TeslaLeadDropoutPreCoastController()
     self.auto_personality = TeslaAutoPersonalityController()
     self.stock_fcw_assist = TeslaStockFcwAssistController()
+    self.lead_pullaway_launch = TeslaLeadPullawayLaunchController()
 
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
@@ -204,8 +206,33 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     )
     if _fcw_on:
       candidates.append((_a_fcw, LongitudinalPlanSource.cruise, False))
+    # Low-speed Tesla lead pull-away assist only lifts the E2E acceleration floor.
+    # MPC/cruise remain independent candidates and can still request lower acceleration/braking.
     if is_e2e:
+      _lead_launch = sm['radarState'].leadOne
+      _launch_on, _a_launch = self.lead_pullaway_launch.update(
+        v_ego=v_ego,
+        engaged=bool(sm['selfdriveState'].enabled) and self.is_tesla and not long_control_off,
+        sensors_valid=sm.all_checks(['radarState', 'modelV2']),
+        gas_pressed=bool(sm['carState'].gasPressed),
+        red_light_blocking=bool(output_should_stop_e2e),
+        lead_present=bool(_lead_launch.present),
+        d_rel=float(_lead_launch.dRel),
+        v_lead=float(_lead_launch.vLead),
+        v_rel=float(_lead_launch.vRel),
+        mpc_a=float(output_a_target_mpc),
+        mpc_should_stop=bool(output_should_stop_mpc),
+        e2e_a=float(output_a_target_e2e),
+        e2e_should_stop=bool(output_should_stop_e2e),
+        stock_fcw=bool(sm['carState'].stockFcw),
+        force_decel=bool(sm['controlsState'].forceDecel),
+        dt=self.dt,
+      )
+      if _launch_on:
+        output_a_target_e2e = max(output_a_target_e2e, _a_launch)
       candidates.append((output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e))
+    else:
+      self.lead_pullaway_launch.reset()
 
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
