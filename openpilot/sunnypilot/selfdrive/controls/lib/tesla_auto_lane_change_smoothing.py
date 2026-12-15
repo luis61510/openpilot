@@ -38,7 +38,7 @@ class TeslaAutoLaneChangeSmoothing:
     in_maneuver = lane_change_state in (
       LaneChangeState.laneChangeStarting, LaneChangeState.laneChangeFinishing,
     )
-    if not in_maneuver and self._release_timer <= 0.0:
+    if self._release_timer <= 0.0:
       v_kph = max(0.0, v_ego) * 3.6
       if not self._highway and v_kph >= HIGHWAY_ENTER_KPH:
         self._highway = True
