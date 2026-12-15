@@ -32,6 +32,10 @@ class TeslaSettings(BrandSettings):
     self.blindspot_ambient_toggle = toggle_item_sp(
       tr(TITLES["TeslaBlindspotAmbientEnabled"]),
       tr("检测到盲区时，对应侧常亮红色。按车机深浅色模式自动切换昼夜亮度，缺失时参考近光灯状态。"), param="TeslaBlindspotAmbientEnabled")
+    self.highway_blindspot_toggle = toggle_item_sp(
+      tr(TITLES["TeslaHighwayBlindspotAvoidance"]),
+      tr("Above 60 km/h, apply a small in-lane steering bias away from a single-side Tesla blindspot warning. Disabled by default; suppressed during lane changes, turn signals, driver steering, both-side warnings, and tighter curves."),
+      param="TeslaHighwayBlindspotAvoidance")
     self.blindspot_ambient_day_brightness = option_item_sp(
       param="TeslaBlindspotAmbientDayBrightness", title=lambda: tr(TITLES["TeslaBlindspotAmbientDayBrightness"]),
       description=tr("白天使用的百分比亮度，0–100%。"), **option_kwargs("TeslaBlindspotAmbientDayBrightness"), inline=True)
@@ -42,7 +46,7 @@ class TeslaSettings(BrandSettings):
                   self.mads_screen_button, self.control_profile.traffic_control_mode,
                   self.control_profile.traffic_stop_reference,
                   self.control_profile.traffic_control_max_speed,
-                  self.control_profile.settings_button, self.blindspot_ambient_toggle,
+                  self.control_profile.settings_button, self.highway_blindspot_toggle, self.blindspot_ambient_toggle,
                   self.blindspot_ambient_day_brightness, self.blindspot_ambient_brightness]
 
   def update_settings(self):
@@ -70,6 +74,7 @@ class TeslaSettings(BrandSettings):
     self.coop_steering_toggle.action_item.set_enabled(ui_state.is_offroad())
 
     self.control_profile.update_settings()
+    self.highway_blindspot_toggle.action_item.set_enabled(ui_state.is_offroad())
     self.blindspot_ambient_brightness.action_item.set_enabled(ui_state.params.get_bool("TeslaBlindspotAmbientEnabled"))
     self.blindspot_ambient_day_brightness.action_item.set_enabled(ui_state.params.get_bool("TeslaBlindspotAmbientEnabled"))
 

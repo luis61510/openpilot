@@ -13,6 +13,7 @@ from openpilot.common.swaglog import cloudlog
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
+from openpilot.sunnypilot.selfdrive.controls.lib.tesla_highway_blindspot import TeslaHighwayBlindspotAvoidance
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
@@ -52,6 +53,9 @@ class Controls(ControlsExt):
     self.steer_limited_by_safety = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
+    self.side_blindspot_avoidance = TeslaHighwayBlindspotAvoidance()
+    self.side_blindspot_enabled = self.params.get_bool("TeslaHighwayBlindspotAvoidance")
+    self._side_blindspot_param_counter = 0
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -72,6 +76,10 @@ class Controls(ControlsExt):
 
   def update(self):
     self.sm.update(15)
+    self._side_blindspot_param_counter += 1
+    if self._side_blindspot_param_counter >= 100:
+      self.side_blindspot_enabled = self.params.get_bool("TeslaHighwayBlindspotAvoidance")
+      self._side_blindspot_param_counter = 0
     if self.sm.updated["extrinsicsCalibration"]:
       self.pose_calibrator.feed_extrinsics_calibration(self.sm['extrinsicsCalibration'])
     if self.sm.updated["deviceMotion"]:
@@ -144,6 +152,22 @@ class Controls(ControlsExt):
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
+    side_avoid_curvature = self.side_blindspot_avoidance.update(
+      v_ego=CS.vEgo,
+      left_blindspot=CS.leftBlindspot,
+      right_blindspot=CS.rightBlindspot,
+      left_blinker=CS.leftBlinker,
+      right_blinker=CS.rightBlinker,
+      steering_pressed=CS.steeringPressed,
+      lane_change_active=model_v2.meta.laneChangeState != LaneChangeState.off,
+      lat_active=CC.latActive,
+      base_curvature=self.desired_curvature,
+      enabled=self.side_blindspot_enabled,
+      dt=DT_CTRL,
+    )
+    base_curvature = self.desired_curvature
+    self.desired_curvature, side_curvature_limited = clip_curvature(CS.vEgo, base_curvature, side_avoid_curvature, lp.roll)
+    curvature_limited = curvature_limited or side_curvature_limited
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 
     actuators.curvature = self.desired_curvature
