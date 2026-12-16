@@ -32,7 +32,7 @@ from openpilot.sunnypilot.models import helpers
 from openpilot.sunnypilot.models.helpers import (ACTIVE_BUNDLE_KEYS, get_active_bundle, get_active_source, get_selected_bundle,
                                                   resolve_bundle_by_ref, validate_active_bundles)
 from openpilot.sunnypilot.models.model_name import DEFAULT_BIG_MODEL_REF
-from openpilot.sunnypilot.models.manager import DownloadCancelled, ModelManagerSP
+from openpilot.sunnypilot.models.manager import DownloadCancelled, ModelManagerSP, _model_download_urls
 
 # the model manager's catalog as fetched, never jetlink's list in its place
 # (jetlink_adapter.big_catalog): that depends on the checkout and reaches the network
@@ -341,6 +341,19 @@ class TestManagerDownload(ManagerDownloadTestBase):
     self.manager._download_ref = b"ref"
     self.download_file()
     assert self.read_path() == WHOLE_BODY
+
+
+class TestModelDownloadMirror(OpenpilotTestCase):
+  def test_huggingface_urls_try_mirror_before_original(self):
+    original = "https://huggingface.co/org/model/resolve/main/model.pkl?download=true"
+    assert _model_download_urls(original) == [
+      "https://hf-mirror.com/org/model/resolve/main/model.pkl?download=true",
+      original,
+    ]
+
+  def test_non_huggingface_urls_are_unchanged(self):
+    url = "https://example.com/models/model.pkl"
+    assert _model_download_urls(url) == [url]
 
 
 class TestProcessArtifact(ManagerDownloadTestBase):
