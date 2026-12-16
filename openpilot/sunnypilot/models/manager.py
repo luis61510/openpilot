@@ -11,6 +11,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit, urlunsplit
 
 import requests
 from openpilot.common.params import Params
@@ -46,6 +47,19 @@ CHESTNUT_ALERTS = ("Offroad_ChestnutModelDownloading", "Offroad_ChestnutModelMis
 
 class DownloadCancelled(Exception):
   pass
+
+
+def _model_download_urls(url: str) -> list[str]:
+  """Prefer the Hugging Face mirror, retaining the original URL as a fallback."""
+  try:
+    parsed = urlsplit(url)
+    if parsed.scheme == "https" and parsed.hostname in ("huggingface.co", "www.huggingface.co"):
+      mirror_url = urlunsplit(parsed._replace(netloc="hf-mirror.com"))
+      if mirror_url != url:
+        return [mirror_url, url]
+  except ValueError:
+    pass
+  return [url]
 
 
 def _is_transient(e: BaseException) -> bool:
@@ -276,11 +290,30 @@ class ModelManagerSP:
         self._set_progress(artifact, status.cached, 100)
         return
 
-      self._set_progress(artifact, status.downloading, 0)
-      await self._download_file(url, full_path, artifact)
-      self._set_progress(artifact, status.verifying, 99)
-      if not await verify_file(full_path, expected_hash):
-        raise ValueError(f"Hash validation failed for {filename}")
+      last_error = None
+      download_urls = _model_download_urls(url)
+      for attempt, download_url in enumerate(download_urls):
+        try:
+          if attempt:
+            cloudlog.warning(f"Model mirror failed for {filename}; falling back to the original URL")
+          self._set_progress(artifact, status.downloading, 0)
+          await self._download_file(download_url, full_path, artifact)
+          self._set_progress(artifact, status.verifying, 99)
+          if not await verify_file(full_path, expected_hash):
+            raise ValueError(f"Hash validation failed for {filename} from {download_url}")
+          last_error = None
+          break
+        except DownloadCancelled:
+          raise
+        except Exception as e:
+          last_error = e
+          if os.path.isfile(full_path):
+            os.remove(full_path)
+          if attempt + 1 == len(download_urls):
+            raise
+          cloudlog.warning(f"Model download via mirror failed for {filename}: {e}; trying original source")
+      if last_error is not None:
+        raise last_error
 
       self._set_progress(artifact, status.downloaded, 100)
 
