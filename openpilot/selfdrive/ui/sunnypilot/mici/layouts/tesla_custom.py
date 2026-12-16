@@ -161,7 +161,7 @@ class TeslaCustomLayoutMici(NavScroller):
       "P4 硬件联动",
       initial_state=get_p4_enabled(),
       toggle_callback=set_p4_enabled,
-      description="开启后自动识别局域网 ESP32-P4（雷达避障/电池预热/底盘CAN）；未检测到 P4 时相关功能默认自动停用，无 P4 车辆也可直接关闭。",
+      description="开启后自动识别局域网 ESP32-P4（雷达避障/底盘CAN）；未检测到 P4 时相关功能默认自动停用，无 P4 车辆也可直接关闭。",
     )
 
     self._scroller.add_widgets([
