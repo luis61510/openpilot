@@ -16,7 +16,6 @@ from openpilot.selfdrive.ui.sunnypilot.mici.layouts.models import ModelsLayoutMi
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.software import SoftwareLayoutSP
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.steering import SteeringLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.sunnylink import SunnylinkLayoutMici
-from openpilot.selfdrive.ui.sunnypilot.mici.layouts.p4_preheat import P4PreheatLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.tesla_custom import TeslaCustomLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.trips import TripsLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.visuals import VisualsLayoutMici
@@ -60,7 +59,6 @@ class SettingsLayoutSP(OP.SettingsLayout):
 
     panels = [
       ("特斯拉定制",    TeslaCustomLayoutMici, gui_app.texture(f"{SP_ICON}/icon_vehicle.png", 64, 64)),
-      ("电池预热",      P4PreheatLayoutMici,   gui_app.texture(f"{SP_ICON}/icon_vehicle.png", 64, 64)),
       ("模型",          ModelsLayoutMici,      gui_app.texture(f"{SP_ICON}/icon_models.png", 64, 64)),
       ("巡航",          CruiseLayoutMici,      gui_app.texture(f"{SP_ICON}/icon_vehicle.png", 64, 64)),
       ("转向",          SteeringLayoutMici,    gui_app.texture(f"{SP_ICON}/icon_lateral.png", 64, 64)),
