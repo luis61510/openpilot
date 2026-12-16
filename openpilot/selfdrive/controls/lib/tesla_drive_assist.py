@@ -806,14 +806,6 @@ class P4RadarUdpClient:
     self.front_left_corner_confirmed = False
     self.front_right_corner_confirmed = False
     self._center_close_frames = 0
-    self.preheat_on = False
-    self.preheat_active = False
-    self.preheat_heating = False
-    self.preheat_target_c = 50.0
-    self.pack_temp_c: float | None = None
-    self.ambient_temp_c: float | None = None
-    self.heat_kw = 0.0
-    self.preheat_reason = ""
 
   def _reset_measurements(self):
     self.front_frame = self._front_ms = self._front_seq = None
@@ -868,14 +860,6 @@ class P4RadarUdpClient:
           "front_right_corner_confirmed": self.front_right_corner_confirmed,
           "rear_min_cm": self.rear_min_cm,
           "front_blocked": self.front_blocked,
-          "preheat_on": self.preheat_on,
-          "preheat_active": self.preheat_active,
-          "preheat_heating": self.preheat_heating,
-          "preheat_target_c": self.preheat_target_c,
-          "pack_temp_c": self.pack_temp_c,
-          "ambient_temp_c": self.ambient_temp_c,
-          "heat_kw": self.heat_kw,
-          "preheat_reason": self.preheat_reason,
           "hard_brake": self._hard_brake_active,
           "ts": now,
         }, f)
@@ -910,19 +894,6 @@ class P4RadarUdpClient:
         self.p4_ip = p4_ip
       self.udp_mode = str(d.get("udp_mode") or "")
       self.eff_hz = int(d.get("eff_hz", 0) or 0)
-      prev_preheat = (self.preheat_on, self.preheat_target_c)
-      if "preheat_on" in d:
-        self.preheat_on = bool(d.get("preheat_on"))
-      if "preheat_active" in d:
-        self.preheat_active = bool(d.get("preheat_active"))
-      if "preheat_heating" in d:
-        self.preheat_heating = bool(d.get("preheat_heating"))
-      if d.get("preheat_target_c") is not None:
-        self.preheat_target_c = float(d.get("preheat_target_c"))
-      self.pack_temp_c = float(d["pack_temp_c"]) if d.get("pack_temp_c") is not None else None
-      self.ambient_temp_c = float(d["ambient_temp_c"]) if d.get("ambient_temp_c") is not None else None
-      self.heat_kw = float(d.get("heat_kw", 0.0) or 0.0)
-      self.preheat_reason = str(d.get("preheat_reason") or "")
       # front_frames advances on a CAN observation. UDP seq also advances for retransmissions.
       frame = d.get("front_frames")
       if type(frame) is not int or not 0 <= frame < 2**32:
@@ -980,7 +951,7 @@ class P4RadarUdpClient:
       self._center_mask = mask if frame is not None and fresh_on_p4 else 0
       if self._center_mask:
         self._center_close_frames = min(self._center_close_frames + 1, 10)
-      self._publish_peer(ts, force=reboot or lost_corners or (self.preheat_on, self.preheat_target_c) != prev_preheat)
+      self._publish_peer(ts, force=reboot or lost_corners)
       return True
     except (ValueError, TypeError, OverflowError, UnicodeDecodeError):
       return False
@@ -991,7 +962,7 @@ class P4RadarUdpClient:
   def _clear_offline_peer(self) -> None:
     self._reset_measurements()
     self.gap_ms = 0.
-    if not self.p4_ip and self.front_min_cm < 0 and not self.preheat_active and not self.preheat_on:
+    if not self.p4_ip and self.front_min_cm < 0:
       return
     self.p4_ip = ""
     self.udp_mode = ""
@@ -1007,13 +978,6 @@ class P4RadarUdpClient:
     self.front_left_corner_confirmed = False
     self.front_right_corner_confirmed = False
     self._center_close_frames = 0
-    self.preheat_on = False
-    self.preheat_active = False
-    self.preheat_heating = False
-    self.pack_temp_c = None
-    self.ambient_temp_c = None
-    self.heat_kw = 0.0
-    self.preheat_reason = ""
     self._last_op_sent = None
     self._hard_brake_active = False
     self._last_brake_tx_ts = 0.0
