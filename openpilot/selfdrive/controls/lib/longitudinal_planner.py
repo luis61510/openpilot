@@ -13,7 +13,6 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.selfdrive.controls.lib.tesla_custom_config import GAS_COAST_PROFILES, load_config as load_custom_config
-from openpilot.selfdrive.controls.lib.tesla_tlssc import TeslaTlsscController
 from openpilot.selfdrive.controls.lib.tesla_drive_assist import (
   AutoPersonalityController,
   ConditionalExperimentalController,
@@ -79,7 +78,6 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.fcw = False
     self.dt = dt
     self.curve_speed = CurveSpeed(dt)
-    self.tesla_tlssc = TeslaTlsscController(is_tesla=(CP.brand == "tesla"), dt=dt)
     self.auto_personality = AutoPersonalityController()
     self.tesla_sla = TeslaSpeedLimitAssist()
     self.cutin_pre_decel = CutinPreDecelController()
@@ -211,7 +209,6 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.a_cruise = LongitudinalPlannerSP.update_cruise_accel(self, self.a_cruise)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
-    a_tlssc, should_stop_tlssc = self.tesla_tlssc.update(sm, v_ego, a_prev, reset_state)
     _lead_one = sm['radarState'].leadOne
     model_action = sm['modelV2'].action
     # Match the monotonic timestamps from messaging.new_message for these Python services.
@@ -221,21 +218,15 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     # Read the P4 once, before either launch path. Missing measurements cannot authorise a boost.
     p4 = self.lead_pullaway.p4_radar
     p4_blocked = p4.poll_front_blocked(op_active=bool(sm['selfdriveState'].active or sm['selfdriveState'].enabled))
-    red_light_blocking = (
-      self.tesla_tlssc.signal_ambiguous or self.tesla_tlssc.green_pending
-      or self.tesla_tlssc.tl_red_visible or self.tesla_tlssc.red_active or self.tesla_tlssc.red_latched
-      or self.tesla_tlssc.braking or a_tlssc < ACCEL_MAX or should_stop_tlssc
-    )
+    traffic_state_valid = bool(sm.valid.get("trafficRadarState", False))
+    traffic_state = sm["trafficRadarState"] if traffic_state_valid else None
+    red_light_blocking = bool(traffic_state is not None and traffic_state.targetPresent)
     launch_ok = (launch_valid and engaged and not reset_state and self.CP.openpilotLongitudinalControl and sm['carControl'].longActive
                  and not sm['carState'].gasPressed and not sm['carState'].stockFcw and not sm['carState'].stockAeb
                  and not self.fcw and not self.mpc.solution_status
                  and not red_light_blocking and not p4_blocked and p4.launch_clear(time.monotonic())
                  and not cruise_should_stop and self.a_cruise > 0 and not output_should_stop_mpc and output_a_target_mpc > 0
                  and not model_stop and output_a_target_e2e >= 0 and model_action.desiredAcceleration >= 0)
-    launch_active, a_launch = self.tesla_tlssc.launch_assist(
-      v_ego, output_a_target_e2e, allowed=launch_ok and not _lead_one.present, allow_rolling=launch_ok)
-    if launch_active:
-      output_a_target_e2e = max(output_a_target_e2e, a_launch)
 
     lead_ok = launch_ok and self.mpc.source == LongitudinalPlanSource.lead0
     lead_launch_active, a_lead_launch = self.lead_pullaway.update(
@@ -280,14 +271,14 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     _use_e2e = self.tesla_cem.should_use_e2e(
       v_ego=v_ego,
       curve_offset=curve_offset,
-      tlssc_active=(self.tesla_tlssc.braking or self.tesla_tlssc.red_latched or launch_active),
+      tlssc_active=red_light_blocking,
       lead_status=_lead_one.present,
       d_rel=_lead_one.dRel,
       v_rel=_lead_one.vRel,
     )
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),
-                  (a_tlssc, LongitudinalPlanSource.cruise, should_stop_tlssc)]
+]
     if _use_e2e:
       candidates.append((output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e))
     _l0_prob = float(sm['modelV2'].leadsV3[0].prob) if len(sm['modelV2'].leadsV3) > 0 else 0.0

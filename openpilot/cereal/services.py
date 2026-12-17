@@ -93,6 +93,7 @@ _services: dict[str, tuple] = {
   "carParamsSP": (True, 0.02, 1),
   "carControlSP": (True, 100., 10),
   "carStateSP": (True, 100., 10),
+  "trafficRadarState": (True, 20., 5, QueueSize.SMALL),
   "liveMapDataSP": (True, 1., 1),
   "modelDataV2SP": (True, 20., 10, QueueSize.BIG),
   "liveLocationKalman": (True, 20.),

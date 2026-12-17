@@ -26,7 +26,12 @@ class TeslaSettings(BrandSettings):
       param="TeslaMadsScreenButton",
       inline=False,
     )
-    self.items = [self.coop_steering_toggle, self.mads_screen_button]
+    self.traffic_signal_control_toggle = toggle_item_sp(
+      tr("Traffic Signal Control (Beta)"),
+      tr("Use Tesla traffic-light recognition to stop at confirmed red lights and resume on confirmed green lights when the path is clear. Enable only after testing in a controlled environment."),
+      param="TeslaTrafficSignalControlEnabled",
+    )
+    self.items = [self.traffic_signal_control_toggle, self.coop_steering_toggle, self.mads_screen_button]
 
   def update_settings(self):
     is_metric = ui_state.is_metric
@@ -64,3 +69,4 @@ class TeslaSettings(BrandSettings):
       mads_screen_button_desc = f"<b>{mads_screen_button_disabled_msg}</b><br><br>{mads_screen_button_desc}"
     self.mads_screen_button.set_description(mads_screen_button_desc)
     self.mads_screen_button.action_item.set_enabled(ui_state.is_offroad())
+    self.traffic_signal_control_toggle.action_item.set_enabled(ui_state.is_offroad())
