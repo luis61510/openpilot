@@ -220,7 +220,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     p4_blocked = p4.poll_front_blocked(op_active=bool(sm['selfdriveState'].active or sm['selfdriveState'].enabled))
     traffic_state_valid = bool(sm.valid.get("trafficRadarState", False))
     traffic_state = sm["trafficRadarState"] if traffic_state_valid else None
-    red_light_blocking = bool(traffic_state is not None and traffic_state.targetPresent)
+    red_light_blocking = bool(traffic_state is not None and (traffic_state.targetPresent or traffic_state.plannerStartRequested))
     launch_ok = (launch_valid and engaged and not reset_state and self.CP.openpilotLongitudinalControl and sm['carControl'].longActive
                  and not sm['carState'].gasPressed and not sm['carState'].stockFcw and not sm['carState'].stockAeb
                  and not self.fcw and not self.mpc.solution_status
