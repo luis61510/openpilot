@@ -180,7 +180,7 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
 
   def _update_lead_bars(self, sm, for_metrics: bool = False):
     plan = sm['longitudinalPlan']
-    use_e2e_leads = (sm.valid["longitudinalPlan"] and
+    use_e2e_leads = (not for_metrics and sm.valid["longitudinalPlan"] and
                      plan.longitudinalPlanSource == log.LongitudinalPlan.LongitudinalPlanSource.e2e and
                      len(sm['modelV2'].leadsV3) > 1)
     if use_e2e_leads:
