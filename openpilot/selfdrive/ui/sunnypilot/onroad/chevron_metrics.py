@@ -52,7 +52,7 @@ class ChevronMetrics:
       # OPC4 renders a projected road bar rather than the older Mici chevron.
       # Keep the label centered on the lead marker and place it just above the bar.
       chevron_x = float(np.mean(lead_vehicle.bar[:, 0]))
-      chevron_y = float(np.min(lead_vehicle.bar[:, 1])) - sz - 15
+      chevron_y = float(np.min(lead_vehicle.bar[:, 1])) - sz - 65
     else:
       return
 
