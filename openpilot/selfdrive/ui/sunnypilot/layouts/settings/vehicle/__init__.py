@@ -12,7 +12,7 @@ from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.vehicle.brands.factory import BrandSettingsFactory
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.vehicle.platform_selector import PlatformSelector, LegendWidget
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.sunnypilot.widgets.list_view import ListItemSP
+from openpilot.system.ui.sunnypilot.widgets.list_view import ListItemSP, toggle_item_sp
 
 
 class VehicleLayout(Widget):
@@ -28,7 +28,14 @@ class VehicleLayout(Widget):
     self._vehicle_item.title_color = self._platform_selector.color
     self._legend_widget = LegendWidget(self._platform_selector)
 
-    self.items = [self._vehicle_item, self._legend_widget]
+    # Global visibility: this setting must not depend on brand detection.
+    self.traffic_signal_control_toggle = toggle_item_sp(
+      tr("Traffic Signal Control (Beta)"),
+      tr("Tesla traffic-light recognition can stop at confirmed red lights and resume on confirmed green lights when the path is clear. This setting is visible on all vehicles, but control is only applicable when supported Tesla traffic data is available. Enable only after testing in a controlled environment."),
+      param="TeslaTrafficSignalControlEnabled",
+    )
+
+    self.items = [self._vehicle_item, self._legend_widget, self.traffic_signal_control_toggle]
     self._scroller = Scroller(self.items, line_separator=True, spacing=0)
 
   @staticmethod
@@ -51,11 +58,12 @@ class VehicleLayout(Widget):
       self._brand_settings = BrandSettingsFactory.create_brand_settings(brand)
       self._brand_items = self._brand_settings.items if self._brand_settings else []
 
-      self.items = [self._vehicle_item, self._legend_widget] + self._brand_items
+      self.items = [self._vehicle_item, self._legend_widget, self.traffic_signal_control_toggle] + self._brand_items
       self._scroller = Scroller(self.items, line_separator=True, spacing=0)
 
   def _update_state(self):
     self._update_brand_settings()
+    self.traffic_signal_control_toggle.action_item.set_enabled(ui_state.is_offroad())
     if self._brand_settings:
       self._brand_settings.update_settings()
     self._platform_selector.refresh()
