@@ -167,6 +167,7 @@ class HudRenderer(Widget):
       self._draw_set_speed(rect)
 
     self._draw_model_source(rect)
+    self._draw_chestnut_telemetry(rect)
 
   def render_steering_wheel(self, rect: rl.Rectangle) -> None:
     """Draw the steering wheel centered at the bottom of rect, after render() has updated state."""
@@ -196,6 +197,37 @@ class HudRenderer(Widget):
 
     pos = rl.Vector2(rect.x + 14, rect.y + rect.height - 10 - icon.height)
     rl.draw_texture_ex(icon, pos, 0.0, 1.0, rl.Color(255, 255, 255, int(255 * opacity * alpha)))
+
+  def _draw_chestnut_telemetry(self, rect: rl.Rectangle) -> None:
+    """Show Chestnut eGPU temperature and performance metrics on the left side."""
+    if not ui_state.chestnut_present:
+      return
+
+    sm = ui_state.sm
+    chestnut = sm["chestnutGpuState"]
+    if not (sm.alive["chestnutGpuState"] and sm.valid["chestnutGpuState"] and
+            sm.seen["chestnutGpuState"] and chestnut.tempC > 0):
+      return
+
+    metrics = (
+      (f"{chestnut.tempC:.0f}°", chestnut.tempC > 75),
+      (f"{chestnut.memoryTempC:.0f}°", chestnut.memoryTempC > 87),
+      (f"{chestnut.gpuUsagePercent:d}%", chestnut.gpuUsagePercent > 70),
+      (f"{chestnut.fanSpeedRpm:d}", chestnut.fanSpeedRpm > 1500),
+    )
+    normal_font_size = 23
+    alert_font_size = normal_font_size * 2
+    line_heights = [alert_font_size + 13 if alert else normal_font_size + 13 for _, alert in metrics]
+    total_height = sum(line_heights)
+    left_x = rect.x + 28
+    start_y = rect.y + (rect.height - total_height) / 2
+
+    text_y = start_y
+    for (value, alert), line_height in zip(metrics, line_heights, strict=True):
+      font_size = alert_font_size if alert else normal_font_size
+      color = rl.Color(255, 65, 65, 255) if alert else rl.Color(255, 255, 255, 255)
+      rl.draw_text_ex(self._font_semi_bold, value, rl.Vector2(left_x, text_y), font_size, 0, color)
+      text_y += line_height
 
   def _draw_steering_wheel(self, rect: rl.Rectangle) -> None:
     # The wheel is the source of truth for engagement: green if and only if openpilot is engaged.
