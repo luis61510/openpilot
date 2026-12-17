@@ -7,7 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 import numpy as np
 
 import raylib_nb as rl
-from openpilot.common.constants import CV
+from opendbc.car.structs import car
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -45,12 +45,16 @@ class ChevronMetrics:
     d_rel = lead_data.dRel
     v_rel = lead_data.vRel
 
-    if not lead_vehicle.chevron or len(lead_vehicle.chevron) < 2:
-      return
-
-    chevron_x = lead_vehicle.chevron[1][0]
-    chevron_y = lead_vehicle.chevron[1][1]
     sz = np.clip((25 * 30) / (d_rel / 3 + 30), 15.0, 30.0) * 2.35
+    if hasattr(lead_vehicle, "chevron") and len(lead_vehicle.chevron) >= 2:
+      chevron_x, chevron_y = lead_vehicle.chevron[1]
+    elif hasattr(lead_vehicle, "bar") and len(lead_vehicle.bar) >= 4:
+      # OPC4 renders a projected road bar rather than the older Mici chevron.
+      # Keep the label centered on the lead marker and place it just above the bar.
+      chevron_x = float(np.mean(lead_vehicle.bar[:, 0]))
+      chevron_y = float(np.min(lead_vehicle.bar[:, 1])) - sz - 15
+    else:
+      return
 
     text_lines = self._build_text_lines(d_rel, v_rel, v_ego)
     if not text_lines:
@@ -61,30 +65,12 @@ class ChevronMetrics:
   @staticmethod
   def _build_text_lines(d_rel: float, v_rel: float, v_ego: float) -> list[str]:
     """Build text lines based on chevron info setting"""
-    text_lines = []
-
-    # Distance
-    if ui_state.chevron_metrics == ChevronOptions.DISTANCE_ONLY or ui_state.chevron_metrics == ChevronOptions.ALL:
-      val = max(0.0, d_rel)
-      unit = "m" if ui_state.is_metric else "ft"
-      if not ui_state.is_metric:
-        val *= 3.28084
-      text_lines.append(f"{val:.0f} {unit}")
-
-    # Speed
-    if ui_state.chevron_metrics == ChevronOptions.SPEED_ONLY or ui_state.chevron_metrics == ChevronOptions.ALL:
-      multiplier = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
-      val = max(0.0, (v_rel + v_ego) * multiplier)
-      unit = "km/h" if ui_state.is_metric else "mph"
-      text_lines.append(f"{val:.0f} {unit}")
-
-    # Time to collision
-    if ui_state.chevron_metrics == ChevronOptions.TTC_ONLY or ui_state.chevron_metrics == ChevronOptions.ALL:
-      val = (d_rel / v_ego) if (d_rel > 0 and v_ego > 0) else 0.0
-      ttc_text = f"{val:.1f} s" if (0 < val < 200) else "---"
-      text_lines.append(ttc_text)
-
-    return text_lines
+    # This port intentionally displays distance only (no relative speed or TTC).
+    distance = max(0.0, d_rel)
+    unit = "m" if ui_state.is_metric else "ft"
+    if not ui_state.is_metric:
+      distance *= 3.28084
+    return [f"{distance:.0f} {unit}"]
 
   def _render_text_lines(self, text_lines: list[str], chevron_x: float, chevron_y: float,
                          sz: float, rect: rl.Rectangle):
@@ -125,6 +111,11 @@ class ChevronMetrics:
       rl.draw_text_ex(self._font, line, rl.Vector2(x, y), font_size, 0, text_color)
 
   def draw_lead_status(self, sm, radar_state, rect, lead_vehicles):
+    # Match the source branch: hide the distance while the car is in Park.
+    if sm["carState"].gearShifter == car.CarState.GearShifter.park:
+      self._lead_status_alpha = 0.0
+      return
+
     lead_one = radar_state.leadOne
     lead_two = radar_state.leadTwo
 
@@ -138,10 +129,12 @@ class ChevronMetrics:
 
     v_ego = sm['carState'].vEgo
 
-    if has_lead_one and lead_vehicles[0].chevron:
+    if has_lead_one and ((hasattr(lead_vehicles[0], "chevron") and lead_vehicles[0].chevron) or
+                         (hasattr(lead_vehicles[0], "bar") and len(lead_vehicles[0].bar) >= 4)):
       self._draw_lead(lead_one, lead_vehicles[0], v_ego, rect)
 
-    if has_lead_two and lead_vehicles[1].chevron:
+    if has_lead_two and ((hasattr(lead_vehicles[1], "chevron") and lead_vehicles[1].chevron) or
+                         (hasattr(lead_vehicles[1], "bar") and len(lead_vehicles[1].bar) >= 4)):
       d_rel_diff = abs(lead_one.dRel - lead_two.dRel) if has_lead_one else float('inf')
       if d_rel_diff > 3.0:
         self._draw_lead(lead_two, lead_vehicles[1], v_ego, rect)
