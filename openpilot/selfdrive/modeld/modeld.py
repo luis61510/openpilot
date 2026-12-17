@@ -103,10 +103,11 @@ class ChestnutGpuState:
     self.sends += 1
     # Open the Chestnut GPU device even when the small model is selected. Telemetry
     # must not depend on whether the active driving model happens to be the big model.
-    if "AMD" not in Device._opened_devices:
+    if "AMD" not in Device._opened_devices and self.sends % 50 == 1:
       try:
         Device["AMD"]
       except Exception:
+        # Retry at a low rate if the GPU driver is not ready yet.
         pass
 
     if "AMD" in Device._opened_devices and self.sends % 10 == 1:
