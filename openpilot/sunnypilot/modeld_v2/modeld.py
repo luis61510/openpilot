@@ -501,14 +501,12 @@ def main(demo=False):
 
     model.frame_drop_ratio = frame_drop_ratio
     mt1 = time.perf_counter()
+    send_chestnut = (chestnut_state is not None and
+                     run_count % round(model.constants.MODEL_FREQ / SERVICE_LIST['chestnutGpuState'].frequency) == 0)
     try:
-      send_chestnut = (chestnut_state is not None and
-                       run_count % round(model.constants.MODEL_FREQ / SERVICE_LIST['chestnutGpuState'].frequency) == 0)
-      # Publish telemetry outside model.run: some model runners never invoke the
-      # optional callback, and GPU monitoring must work with either model size.
+      # Publish telemetry separately from the model runner: GPU monitoring must
+      # not depend on whether the active runner invokes its optional callback.
       model_output = model.run(bufs, transforms, inputs, None)
-      if send_chestnut:
-        chestnut_state.send()
     except Exception:
       if not model.chestnut:
         raise
@@ -521,6 +519,8 @@ def main(demo=False):
         chestnut_state.big = False
       run_count = 0
       model_output = None
+    if send_chestnut:
+      chestnut_state.send()
     mt2 = time.perf_counter()
     model_execution_time = mt2 - mt1
     if jetlink_adapter.handed_over(model):
