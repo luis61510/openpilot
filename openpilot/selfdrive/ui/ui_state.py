@@ -85,6 +85,7 @@ class UIState(UIStateSP):
         "vehicleParameters",
         "testJoystick",
         "rawAudioData",
+        "chestnutGpuState",
       ] + self.sm_services_ext
     )
 
