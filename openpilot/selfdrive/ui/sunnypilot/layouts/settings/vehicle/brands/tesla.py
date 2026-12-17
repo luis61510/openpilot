@@ -18,6 +18,11 @@ KM_TO_MILE = 0.621371
 class TeslaSettings(BrandSettings):
   def __init__(self):
     super().__init__()
+    self.traffic_signal_control_toggle = toggle_item_sp(
+      tr("Traffic Signal Control (Beta)"),
+      tr("Use Tesla traffic-light recognition to stop at confirmed red lights and resume on confirmed green lights when the path is clear. Enable only after testing in a controlled environment."),
+      param="TeslaTrafficSignalControlEnabled",
+    )
     self.coop_steering_toggle = toggle_item_sp(tr("Cooperative Steering (Beta)"), "", param="TeslaCoopSteering")
     self.mads_screen_button = multiple_button_item_sp(
       title=lambda: tr("MADS Screen Activation"),
@@ -26,7 +31,7 @@ class TeslaSettings(BrandSettings):
       param="TeslaMadsScreenButton",
       inline=False,
     )
-    self.items = [self.coop_steering_toggle, self.mads_screen_button]
+    self.items = [self.traffic_signal_control_toggle, self.coop_steering_toggle, self.mads_screen_button]
 
   def update_settings(self):
     is_metric = ui_state.is_metric
@@ -35,7 +40,7 @@ class TeslaSettings(BrandSettings):
     display_value_coop = COOP_STEERING_MIN_KMH if is_metric else round(COOP_STEERING_MIN_KMH * KM_TO_MILE)
     display_value_oem = OEM_STEERING_MIN_KMH if is_metric else round(OEM_STEERING_MIN_KMH * KM_TO_MILE)
 
-    coop_steering_disabled_msg = tr("Enable \"Always Offroad\" in Device panel, or turn vehicle off to toggle.")
+    coop_steering_disabled_msg = tr("Enable \\"Always Offroad\\" in Device panel, or turn vehicle off to toggle.")
     coop_steering_warning = tr(f"Warning: May experience steering oscillations below {display_value_oem} {unit} during turns, " +
                                "recommend disabling this feature if you experience these.")
     coop_steering_desc = (
@@ -60,7 +65,8 @@ class TeslaSettings(BrandSettings):
       f"<b>{tr('Note: Setting this to Off will reset your MADS settings to default.')}</b>"
     )
     if not ui_state.is_offroad():
-      mads_screen_button_disabled_msg = tr("Enable \"Always Offroad\" in Device panel, or turn vehicle off to change.")
+      mads_screen_button_disabled_msg = tr("Enable \\"Always Offroad\\" in Device panel, or turn vehicle off to change.")
       mads_screen_button_desc = f"<b>{mads_screen_button_disabled_msg}</b><br><br>{mads_screen_button_desc}"
     self.mads_screen_button.set_description(mads_screen_button_desc)
     self.mads_screen_button.action_item.set_enabled(ui_state.is_offroad())
+    self.traffic_signal_control_toggle.action_item.set_enabled(ui_state.is_offroad())
