@@ -7,6 +7,7 @@ from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.selfdrive.ui.mici.onroad import blend_colors
 from openpilot.selfdrive.ui.mici.onroad.status import status_fade
+from openpilot.selfdrive.ui.sunnypilot.onroad.chevron_metrics import ChevronMetrics
 from openpilot.selfdrive.ui.onroad.model_renderer import ModelRenderer as BaseModelRenderer, CLIP_MARGIN, MAX_DRAW_DISTANCE, STOCK_PATH_GRADIENT
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.polygon import Gradient, draw_polygon
@@ -107,6 +108,7 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
     super().__init__()
     ModelRendererSP.__init__(self)  # mici's rainbow path and rect-relative blendful
     self._lead_bars = [LeadVehicle(), LeadVehicle()]
+    self._chevron_metrics = ChevronMetrics()
     self._stop_point = StopPoint()
     self._torque_filter = FirstOrderFilter(0, 0.1, 1 / gui_app.target_fps)
     self._visible = 0.0
@@ -168,6 +170,9 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
     if render_lead_indicator:
       self._update_lead_bars(sm)
       self._draw_lead_indicator()
+      # Display the configured lead-distance overlay using OPC4's projected lead bars.
+      if sm.valid["carState"]:
+        self._chevron_metrics.draw_lead_status(sm, radar_state, rect, self._lead_bars)
     else:
       self._lead_bars = [LeadVehicle(), LeadVehicle()]
       self._stop_point = StopPoint()
