@@ -67,10 +67,9 @@ class ChevronMetrics:
     """Build text lines based on chevron info setting"""
     # This port intentionally displays distance only (no relative speed or TTC).
     distance = max(0.0, d_rel)
-    unit = "m" if ui_state.is_metric else "ft"
     if not ui_state.is_metric:
       distance *= 3.28084
-    return [f"{distance:.0f} {unit}"]
+    return [f"{distance:.0f}"]
 
   def _render_text_lines(self, text_lines: list[str], chevron_x: float, chevron_y: float,
                          sz: float, rect: rl.Rectangle):
