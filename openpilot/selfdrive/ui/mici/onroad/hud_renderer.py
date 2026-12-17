@@ -200,10 +200,12 @@ class HudRenderer(Widget):
 
   def _draw_chestnut_telemetry(self, rect: rl.Rectangle) -> None:
     """Show Chestnut eGPU temperature and performance metrics on the left side."""
-    if not ui_state.chestnut_present:
+    sm = ui_state.sm
+    # Prefer the live hardwared state as well: Chestnut can enumerate after the
+    # ignition transition that originally initialized ui_state.chestnut_present.
+    if not (ui_state.chestnut_present or sm["deviceState"].chestnutPresent):
       return
 
-    sm = ui_state.sm
     chestnut = sm["chestnutGpuState"]
     if not (sm.alive["chestnutGpuState"] and sm.valid["chestnutGpuState"] and
             sm.seen["chestnutGpuState"] and chestnut.tempC > 0):
