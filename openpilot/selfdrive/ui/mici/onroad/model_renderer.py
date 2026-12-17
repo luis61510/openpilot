@@ -167,19 +167,23 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
       self._draw_path()
       self.blendful.draw(self._rect)
 
-    if render_lead_indicator:
-      self._update_lead_bars(sm)
-      self._draw_lead_indicator()
-      # Display the configured lead-distance overlay using OPC4's projected lead bars.
-      if sm.valid["carState"]:
-        self._chevron_metrics.draw_lead_status(sm, radar_state, rect, self._lead_bars)
+    if radar_state is not None and sm.valid["carState"]:
+      # Build lead markers for the distance label even when openpilot is in
+      # lateral-only mode. The lead bar itself remains longitudinal-control-only.
+      self._update_lead_bars(sm, for_metrics=not render_lead_indicator)
+      if render_lead_indicator:
+        self._draw_lead_indicator()
+      self._chevron_metrics.draw_lead_status(sm, radar_state, rect, self._lead_bars)
     else:
       self._lead_bars = [LeadVehicle(), LeadVehicle()]
       self._stop_point = StopPoint()
 
-  def _update_lead_bars(self, sm):
+  def _update_lead_bars(self, sm, for_metrics: bool = False):
     plan = sm['longitudinalPlan']
-    if plan.longitudinalPlanSource == log.LongitudinalPlan.LongitudinalPlanSource.e2e and len(sm['modelV2'].leadsV3) > 1:
+    use_e2e_leads = (sm.valid["longitudinalPlan"] and
+                     plan.longitudinalPlanSource == log.LongitudinalPlan.LongitudinalPlanSource.e2e and
+                     len(sm['modelV2'].leadsV3) > 1)
+    if use_e2e_leads:
       leads = [(lead.prob > 0.5, lead.x[0], -lead.y[0]) for lead in list(sm['modelV2'].leadsV3)[:2]]
     else:
       radar = sm['radarState']
@@ -191,7 +195,7 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
 
     ss, cs = sm['selfdriveState'], sm['carState']
     # braking disengages without making openpilot unavailable
-    available = ss.enabled or ss.engageable or cs.brakePressed
+    available = ss.enabled or ss.engageable or cs.brakePressed or for_metrics
     lane = self._path.raw_points
     opacity = 0.8 - 0.4 * status_fade.weight(UIStatus.DISENGAGED)
     for lead, (present, d_rel, y_rel) in zip(self._lead_bars, leads, strict=True):
