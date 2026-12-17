@@ -101,7 +101,15 @@ class ChestnutGpuState:
     msg = messaging.new_message('chestnutGpuState')
     state = msg.chestnutGpuState
     self.sends += 1
-    if self.big and "AMD" in Device._opened_devices and self.sends % 100 == 1:
+    # Open the Chestnut GPU device even when the small model is selected. Telemetry
+    # must not depend on whether the active driving model happens to be the big model.
+    if "AMD" not in Device._opened_devices:
+      try:
+        Device["AMD"]
+      except Exception:
+        pass
+
+    if "AMD" in Device._opened_devices and self.sends % 10 == 1:
       try:
         smu = Device["AMD"].iface.dev_impl.smu
         metrics_t = smu.smu_mod.SmuMetricsExternal_t
@@ -121,11 +129,11 @@ class ChestnutGpuState:
           cloudlog.exception("chestnut state read failed")
         self.valid = False
         self.metrics.clear()
-    if self.big:
-      for k, v in self.metrics.items():
-        setattr(state, k, v)
 
-    msg.valid = not self.big or (self.valid and bool(self.metrics))
+    for k, v in self.metrics.items():
+      setattr(state, k, v)
+
+    msg.valid = self.valid and bool(self.metrics)
     self.pm.send('chestnutGpuState', msg)
 
 
