@@ -43,11 +43,18 @@ def p4_ch_logging(started: bool, params: Params, CP: car.CarParams) -> bool:
 def ublox_available() -> bool:
   return os.path.exists('/dev/ttyHS0') and not os.path.exists('/persist/comma/use-quectel-gps')
 
+def gps_standalone_active() -> bool:
+  # The boot-time GPS bridge owns the u-blox UART and publishes cereal data.
+  return os.path.exists("/tmp/gps-standalone.active")
+
+
 def ublox(started: bool, params: Params, CP: car.CarParams) -> bool:
   use_ublox = ublox_available()
-  if use_ublox != params.get_bool("UbloxAvailable"):
+  standalone_active = gps_standalone_active()
+  # Preserve availability bookkeeping only when OP itself owns the receiver.
+  if not standalone_active and use_ublox != params.get_bool("UbloxAvailable"):
     params.put_bool("UbloxAvailable", use_ublox, block=True)
-  return started and use_ublox
+  return started and use_ublox and not standalone_active
 
 def joystick(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("JoystickDebugMode")
