@@ -8,7 +8,9 @@ from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.selfdrive.ui.mici.onroad import blend_colors
 from openpilot.selfdrive.ui.mici.onroad.status import status_fade
 from openpilot.selfdrive.ui.onroad.model_renderer import ModelRenderer as BaseModelRenderer, CLIP_MARGIN, MAX_DRAW_DISTANCE, STOCK_PATH_GRADIENT
-from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.application import gui_app, FontWeight
+from openpilot.system.ui.lib.text_measure import measure_text_cached
+from openpilot.common.constants import CV
 from openpilot.system.ui.lib.polygon import Gradient, draw_polygon
 
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.model_renderer import ModelRendererSP
@@ -109,6 +111,7 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
     self._lead_bars = [LeadVehicle(), LeadVehicle()]
     self._stop_point = StopPoint()
     self._torque_filter = FirstOrderFilter(0, 0.1, 1 / gui_app.target_fps)
+    self._lead_metrics_font = gui_app.font(FontWeight.SEMI_BOLD)
     self._visible = 0.0
 
   def _draw_offset(self) -> np.ndarray:
@@ -168,6 +171,7 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
     if render_lead_indicator:
       self._update_lead_bars(sm)
       self._draw_lead_indicator()
+      self._draw_lead_metrics(sm, rect)
     else:
       self._lead_bars = [LeadVehicle(), LeadVehicle()]
       self._stop_point = StopPoint()
@@ -287,6 +291,45 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
       draw_polygon(self._rect, path_pts, gradient=_faded(self._path_gradient, self._visible))
     else:
       draw_polygon(self._rect, path_pts, rl.Color(255, 255, 255, round(30 * self._visible)))
+
+  def _draw_lead_metrics(self, sm, rect: rl.Rectangle) -> None:
+    """Draw lead distance and closing-time information beside each projected lead bar."""
+    if not sm.valid["carState"] or sm["carState"].gearShifter == log.CarState.GearShifter.park:
+      return
+
+    radar = sm["radarState"]
+    leads = (radar.leadOne, radar.leadTwo)
+    v_ego = max(0.0, float(sm["carState"].vEgo))
+    offset = self._draw_offset()
+
+    for lead_data, lead_bar in zip(leads, self._lead_bars, strict=True):
+      if not lead_data.present or lead_bar.fade_filter.x < 0.15 or lead_bar.bar.size == 0:
+        continue
+
+      distance = max(0.0, float(lead_data.dRel))
+      if ui_state.is_metric:
+        distance_text = f"{distance:.0f} m"
+      else:
+        distance_text = f"{distance * 3.28084:.0f} ft"
+
+      closing_speed = -float(lead_data.vRel)
+      ttc = distance / closing_speed if closing_speed > 0.1 else None
+      ttc_text = f"{ttc:.1f} s" if ttc is not None and 0 < ttc < 200 else "TTC ---"
+      lines = (distance_text, ttc_text)
+
+      # The bar polygon is in rect-local coordinates; anchor the label above it.
+      anchor = lead_bar.bar.mean(axis=0) + offset
+      font_size, line_height = 26, 31
+      widths = [measure_text_cached(self._lead_metrics_font, line, font_size, 0).x for line in lines]
+      x = int(np.clip(anchor[0] - max(widths) / 2, rect.x + 12, rect.x + rect.width - max(widths) - 12))
+      y = int(max(rect.y + 12, anchor[1] - 2 * line_height - 12))
+      alpha = int(255 * np.clip(lead_bar.fade_filter.x, 0.0, 1.0))
+      color = rl.Color(255, 255, 255, alpha)
+      shadow = rl.Color(0, 0, 0, int(190 * alpha / 255))
+      for i, line in enumerate(lines):
+        pos = rl.Vector2(x, y + i * line_height)
+        rl.draw_text_ex(self._lead_metrics_font, line, rl.Vector2(pos.x + 2, pos.y + 2), font_size, 0, shadow)
+        rl.draw_text_ex(self._lead_metrics_font, line, pos, font_size, 0, color)
 
   def _draw_lead_indicator(self):
     offset = self._draw_offset()
