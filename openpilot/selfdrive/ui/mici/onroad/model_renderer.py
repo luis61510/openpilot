@@ -10,6 +10,7 @@ from openpilot.selfdrive.ui.mici.onroad.status import status_fade
 from openpilot.selfdrive.ui.onroad.model_renderer import ModelRenderer as BaseModelRenderer, CLIP_MARGIN, MAX_DRAW_DISTANCE, STOCK_PATH_GRADIENT
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.text_measure import measure_text_cached
+from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.system.ui.lib.polygon import Gradient, draw_polygon
 
@@ -294,7 +295,7 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
 
   def _draw_lead_metrics(self, sm, rect: rl.Rectangle) -> None:
     """Draw lead distance and closing-time information beside each projected lead bar."""
-    if not sm.valid["carState"] or sm["carState"].gearShifter == log.CarState.GearShifter.park:
+    if not sm.valid["carState"] or sm["carState"].gearShifter == car.CarState.GearShifter.park:
       return
 
     radar = sm["radarState"]
