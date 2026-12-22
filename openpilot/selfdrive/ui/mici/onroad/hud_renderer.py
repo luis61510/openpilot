@@ -170,6 +170,7 @@ class HudRenderer(Widget):
       self._set_speed_alpha = self._set_speed_alpha_filter.x = 0.0
 
     self._draw_model_source(rect)
+    self._draw_chestnut_telemetry(rect)
 
   def render_steering_wheel(self, rect: rl.Rectangle) -> None:
     """Draw the steering wheel centered at the bottom of rect, after render() has updated state."""
@@ -199,6 +200,39 @@ class HudRenderer(Widget):
 
     pos = rl.Vector2(rect.x + 14, rect.y + rect.height - 10 - icon.height)
     rl.draw_texture_ex(icon, pos, 0.0, 1.0, rl.Color(255, 255, 255, int(255 * opacity * alpha)))
+
+  def _draw_chestnut_telemetry(self, rect: rl.Rectangle) -> None:
+    """Show live Chestnut eGPU thermals and utilization on the left HUD."""
+    sm = ui_state.sm
+    if not (sm.alive["chestnutGpuState"] and sm.valid["chestnutGpuState"] and sm.seen["chestnutGpuState"]):
+      return
+
+    gpu = sm["chestnutGpuState"]
+    if gpu.tempC <= 0:
+      return
+
+    metrics = (
+      (f"GPU {gpu.tempC:.0f}°", gpu.tempC > 75),
+      (f"MEM {gpu.memoryTempC:.0f}°", gpu.memoryTempC > 87),
+      (f"LOAD {gpu.gpuUsagePercent:d}%", gpu.gpuUsagePercent > 70),
+      (f"FAN {gpu.fanSpeedRpm:d}", gpu.fanSpeedRpm > 1500),
+    )
+    font_size = 23
+    line_height = 34
+    total_height = len(metrics) * line_height
+    x = int(rect.x + 22)
+    y = int(rect.y + (rect.height - total_height) / 2)
+
+    for i, (label, alert) in enumerate(metrics):
+      color = rl.Color(255, 70, 70, 255) if alert else rl.Color(255, 255, 255, 235)
+      pos = rl.Vector2(x, y + i * line_height)
+      rl.draw_text_ex(self._font_semi_bold, label, rl.Vector2(pos.x + 2, pos.y + 2), font_size, 0,
+                      rl.Color(0, 0, 0, 190))
+      rl.draw_text_ex(self._font_semi_bold, label, pos, font_size, 0, color)
+
+    icon = self._txt_chestnut_green if ui_state.chestnut_state == ChestnutState.ACTIVE else self._txt_chestnut
+    icon_pos = rl.Vector2(x + 2, y + total_height + 8)
+    rl.draw_texture_ex(icon, icon_pos, 0.0, 0.72, rl.Color(255, 255, 255, 220))
 
   def _draw_steering_wheel(self, rect: rl.Rectangle) -> None:
     # The wheel is the source of truth for engagement: green if and only if openpilot is engaged.
