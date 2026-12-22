@@ -1,3 +1,33 @@
+12月22
+1. Chestnut eGPU 显卡监控 HUD
+代码已移植
+
+- 主屏幕左侧显示 GPU 温度、性能等指标。
+- 包含紧凑型 GPU 芯片图标。
+- 提交：47290596
+
+2. Lead Vehicle Info / TTC
+  代码已移植
+- 前车距离显示。
+- TTC 碰撞时间显示。
+- 统一 E2E 和 Radar 数据来源。
+- 提交：a511d9cc、9a021f8f、0741ca0
+
+3. GPS 转发服务
+  代码已移植
+- GPS 数据转发服务。
+- 面向 Android 14 / 百度地图的 NMEA 转发方案。
+- TCP 端口 10110。
+- 提交：b123af0d
+
+
+
+
+
+
+
+
+
 # c4op (`opc4`)
 
 个人维护的 comma four（c4）openpilot 预编译定制分支（基于 zoompilot / sunnypilot / openpilot）。
