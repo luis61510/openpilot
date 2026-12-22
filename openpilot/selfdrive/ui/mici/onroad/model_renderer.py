@@ -51,6 +51,9 @@ def _faded(gradient: Gradient, alpha: float) -> Gradient:
 class LeadVehicle:
   def __init__(self):
     self.bar = np.empty((0, 2), dtype=np.float32)
+    self.distance = 0.0
+    self.v_rel = 0.0
+    self.present = False
     self.d_filter = FirstOrderFilter(0.0, 0.2, 1 / gui_app.target_fps, initialized=False)
     self.y_filter = FirstOrderFilter(0.0, 0.2, 1 / gui_app.target_fps, initialized=False)
     self.fade_filter = FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps)
@@ -180,21 +183,34 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
   def _update_lead_bars(self, sm):
     plan = sm['longitudinalPlan']
     if plan.longitudinalPlanSource == log.LongitudinalPlan.LongitudinalPlanSource.e2e and len(sm['modelV2'].leadsV3) > 1:
-      leads = [(lead.prob > 0.5, lead.x[0], -lead.y[0]) for lead in list(sm['modelV2'].leadsV3)[:2]]
+      model = sm['modelV2']
+      model_v_ego = float(model.velocity.x[0]) if len(model.velocity.x) else float(sm['carState'].vEgo)
+      leads = [
+        (lead.prob > 0.5, float(lead.x[0]), float(-lead.y[0]),
+         float(lead.x[0] - RADAR_TO_CAMERA), float(lead.v[0] - model_v_ego))
+        for lead in list(model.leadsV3)[:2]
+      ]
     else:
       radar = sm['radarState']
-      leads = [(lead.present, lead.dRel + RADAR_TO_CAMERA, lead.yRel) for lead in (radar.leadOne, radar.leadTwo)]
+      leads = [
+        (lead.present, float(lead.dRel + RADAR_TO_CAMERA), float(lead.yRel),
+         float(lead.dRel), float(lead.vRel))
+        for lead in (radar.leadOne, radar.leadTwo)
+      ]
 
     # both leads can be the same vehicle
     if leads[0][0] and abs(leads[1][1] - leads[0][1]) < 3.0:
-      leads[1] = (False, 0.0, 0.0)
+      leads[1] = (False, 0.0, 0.0, 0.0, 0.0)
 
     ss, cs = sm['selfdriveState'], sm['carState']
     # braking disengages without making openpilot unavailable
     available = ss.enabled or ss.engageable or cs.brakePressed
     lane = self._path.raw_points
     opacity = 0.8 - 0.4 * status_fade.weight(UIStatus.DISENGAGED)
-    for lead, (present, d_rel, y_rel) in zip(self._lead_bars, leads, strict=True):
+    for lead, (present, d_rel, y_rel, distance, v_rel) in zip(self._lead_bars, leads, strict=True):
+      lead.distance = distance
+      lead.v_rel = v_rel
+      lead.present = present
       visible = available and present and d_rel < MAX_DRAW_DISTANCE and len(lane) > 0
       # snap to a new vehicle instead of sliding over
       if not visible or abs(y_rel - lead.y_filter.x) > 3.0:
@@ -204,7 +220,7 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
         lead.bar = self._get_lead_bar(lane, lead.d_filter.update(d_rel), lead.y_filter.update(y_rel))
 
     # the radar is at the front of the car, which is what stops at the planned stop
-    lead_distances = [d_rel for present, d_rel, _ in leads if present]
+    lead_distances = [d_rel for present, d_rel, _, _, _ in leads if present]
     planning_stop = self._stop_point.update(sm['modelV2'], sm.updated['modelV2'], cs.vEgo, lead_distances)
     d_stop = self._stop_point.d + RADAR_TO_CAMERA
     visible = available and planning_stop and d_stop < MAX_DRAW_DISTANCE and len(lane) > 0
@@ -298,22 +314,19 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
     if not sm.valid["carState"] or sm["carState"].gearShifter == car.CarState.GearShifter.park:
       return
 
-    radar = sm["radarState"]
-    leads = (radar.leadOne, radar.leadTwo)
-    v_ego = max(0.0, float(sm["carState"].vEgo))
     offset = self._draw_offset()
 
-    for lead_data, lead_bar in zip(leads, self._lead_bars, strict=True):
-      if not lead_data.present or lead_bar.fade_filter.x < 0.15 or lead_bar.bar.size == 0:
+    for lead_bar in self._lead_bars:
+      if not lead_bar.present or lead_bar.fade_filter.x < 0.15 or lead_bar.bar.size == 0:
         continue
 
-      distance = max(0.0, float(lead_data.dRel))
+      distance = max(0.0, lead_bar.distance)
       if ui_state.is_metric:
         distance_text = f"{distance:.0f} m"
       else:
         distance_text = f"{distance * 3.28084:.0f} ft"
 
-      closing_speed = -float(lead_data.vRel)
+      closing_speed = -float(lead_bar.v_rel)
       ttc = distance / closing_speed if closing_speed > 0.1 else None
       ttc_text = f"{ttc:.1f} s" if ttc is not None and 0 < ttc < 200 else "TTC ---"
       lines = (distance_text, ttc_text)
