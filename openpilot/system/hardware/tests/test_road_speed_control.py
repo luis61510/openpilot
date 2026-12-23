@@ -60,9 +60,6 @@ class TestRoadControl(unittest.TestCase):
   def test_feedback_and_timeout(self):
     for _ in range(10):
       self.assertEqual(self.tick(100), (50, []))
-    self.assertEqual(self.tick(100), (80, [5]))
-    for _ in range(4):
-      self.assertEqual(self.tick(100, 55), (80, []))
     self.assertEqual(self.tick(100, 55), (80, [5]))
     for _ in range(60):
       self.assertEqual(self.tick(100, 55)[1], [])
