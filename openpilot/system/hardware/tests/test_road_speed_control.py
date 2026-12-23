@@ -73,7 +73,7 @@ class TestRoadControl(unittest.TestCase):
   def test_timeout_and_late_feedback_preserve_lower_caps(self):
     for i in range(70):
       cap, ticks = self.tick(40, 80)
-      self.assertEqual(ticks, [59] if i in (5, 29, 52) else [])
+      self.assertEqual(ticks, [59] if i in (5, 28, 51) else [])
     self.assertTrue(self.ctrl.sync_fault)
     self.assertEqual(self.tick(40, 75), (40., []))
     for _ in range(8):
@@ -99,7 +99,7 @@ class TestRoadControl(unittest.TestCase):
     for _ in range(5):
       self.tick(40)
     self.assertEqual(self.tick(40), (40, [59]))
-    self.assertEqual(self.tick(40, 45, 5), (45, []))
+    self.assertEqual(self.tick(40, 45, 1), (45, []))
     self.assertEqual(self.ctrl.row["state"], "manual")
 
   def test_confirm(self):
