@@ -212,10 +212,10 @@ class HudRenderer(Widget):
       return
 
     metrics = (
-      (f"GPU {gpu.tempC:.0f}°", gpu.tempC > 75),
-      (f"MEM {gpu.memoryTempC:.0f}°", gpu.memoryTempC > 87),
-      (f"LOAD {gpu.gpuUsagePercent:d}%", gpu.gpuUsagePercent > 70),
-      (f"FAN {gpu.fanSpeedRpm:d}", gpu.fanSpeedRpm > 1500),
+      (f"{gpu.tempC:.0f}°", gpu.tempC > 75),
+      (f"{gpu.memoryTempC:.0f}°", gpu.memoryTempC > 87),
+      (f"{gpu.gpuUsagePercent:d}%", gpu.gpuUsagePercent > 70),
+      (f"{gpu.fanSpeedRpm:d}", gpu.fanSpeedRpm > 1500),
     )
     font_size = 23
     line_height = 34
