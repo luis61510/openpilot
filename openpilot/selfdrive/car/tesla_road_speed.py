@@ -117,7 +117,7 @@ class RoadSpeed:
     active = engaged and healthy and cs.canValid and not cs.gasPressed and not cs.brakePressed
     self.automatic_setting = False
     if self.pending:
-      sent, before, direction = self.pending
+      sent, before, direction, step_kph = self.pending
       if self.can.tick_ns >= sent:
         self.policy.manual = True
         self.feedback_status = "manual"
