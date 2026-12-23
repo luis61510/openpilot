@@ -8,7 +8,6 @@ import socket
 import struct
 import time
 
-from opendbc.sunnypilot.car.tesla import map_speed_limit
 from openpilot.selfdrive.controls.lib import p4_link
 from openpilot.system.hardware import p4_diag, p4_nav
 from openpilot.system.hardware.p4_ch import Decoder
@@ -58,14 +57,6 @@ def open_segment(root, route, stamp):
   return (root / f"ch-{route}-{stamp}.jsonl").open("x", encoding="utf-8")
 
 
-def publish_map_limit(writer, frames, now_ns=None):
-  try:
-    writer.observe(frames, map_speed_limit.clock_ns() if now_ns is None else now_ns)
-  except OSError:
-    # Reader expires the last published limit independently.
-    pass
-
-
 def publish_lead_5d9(writer, frames, now_ns):
   try:
     writer.clear() if frames is None else writer.observe(frames, now_ns)
@@ -73,9 +64,7 @@ def publish_lead_5d9(writer, frames, now_ns):
     pass  # the reader expires the last target on its own
 
 
-def record(route, lookup=peer, root=ROOT, duration=None, sm=None, read_can=None, map_limit=None, lead_5d9=None):
-  if map_limit is not None:
-    publish_map_limit(map_limit, [{"boot": None}])
+def record(route, lookup=peer, root=ROOT, duration=None, sm=None, read_can=None, lead_5d9=None):
   start = time.monotonic()
   rotate = renew_at = start
   out = ip = last_rx = None
@@ -116,8 +105,6 @@ def record(route, lookup=peer, root=ROOT, duration=None, sm=None, read_can=None,
             stop_history.latest.clear()
             shadow.reset_ch()
             turns = p4_nav.Turns()
-            if map_limit is not None:
-              publish_map_limit(map_limit, [{"boot": None}])
             if lead_5d9 is not None:
               publish_lead_5d9(lead_5d9, None, 0)
           if ip:
@@ -196,16 +183,12 @@ def record(route, lookup=peer, root=ROOT, duration=None, sm=None, read_can=None,
           stop_history.latest.clear()
           shadow.reset_ch()
           turns = p4_nav.Turns()
-          if map_limit is not None:
-            publish_map_limit(map_limit, [{"boot": None}])
           if lead_5d9 is not None:
             publish_lead_5d9(lead_5d9, None, 0)
         last_rx = time.monotonic()
         frames = decoder.batch(data, rx, stop_history=stop_history)
         shadow.chassis(rx, frames)
         turns.chassis(rx, frames)
-        if map_limit is not None:
-          publish_map_limit(map_limit, frames, rx)
         if lead_5d9 is not None:
           publish_lead_5d9(lead_5d9, frames, rx)
         out.write(json.dumps({"rx_ns": rx, "frames": frames}, separators=(",", ":")) + "\n")
@@ -224,7 +207,6 @@ def main():
   sm = messaging.SubMaster(list(SERVICES))
   can_sock = messaging.sub_sock("can", conflate=False)
   params = Params()
-  map_limit = map_speed_limit.Writer()
   lead_5d9 = tesla_p4_lead.Writer()
   while True:
     route = params.get("CurrentRoute")
@@ -233,7 +215,7 @@ def main():
       continue
     try:
       record(route.decode() if isinstance(route, bytes) else route, sm=sm,
-             read_can=lambda: messaging.recv_one_or_none(can_sock), map_limit=map_limit, lead_5d9=lead_5d9)
+             read_can=lambda: messaging.recv_one_or_none(can_sock), lead_5d9=lead_5d9)
     except (OSError, ValueError):
       cloudlog.exception("P4 CH logger paused")
       time.sleep(5)
