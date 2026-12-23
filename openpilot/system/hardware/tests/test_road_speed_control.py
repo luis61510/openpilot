@@ -65,11 +65,14 @@ class TestRoadControl(unittest.TestCase):
       self.assertTrue(all("p4" not in call.args[1] for call in write.call_args_list))
 
   def test_feedback_and_timeout(self):
-    for _ in range(10):
-      self.assertEqual(self.tick(100), (50, []))
-    self.assertEqual(self.tick(100, 55), (80, [5]))
+    # Keep the driver's setpoint unchanged: changing it to 55 is a manual override,
+    # not acknowledgement of an automatic +5 wheel command.
+    for _ in range(11):
+      self.assertEqual(self.tick(100, 50), (50, []))
+    self.assertEqual(self.tick(100, 50), (80, [5]))
+    # No feedback: all three independent setpoint observations remain at 50.
     for i in range(70):
-      ticks = self.tick(100, 55)[1]
+      ticks = self.tick(100, 50)[1]
       self.assertEqual(ticks, [5] if i in (22, 45) else [])
     self.assertTrue(self.ctrl.sync_fault)
     self.assertEqual(self.ctrl.row["state"], "blocked")
