@@ -58,9 +58,10 @@ class TestRoadControl(unittest.TestCase):
     self.assertFalse(self.ctrl.automatic_setting)
 
     self.ctrl.assist_enabled = True
-    for _ in range(8):
-      self.tick(40, 80)
-    self.assertEqual(self.tick(40, 80)[1], [59])
+    resumed_ticks = []
+    for _ in range(10):
+      resumed_ticks.extend(self.tick(40, 80)[1])
+    self.assertEqual(resumed_ticks, [59])
 
   def test_assist_off_never_retries_an_unacknowledged_tick(self):
     for _ in range(11):
