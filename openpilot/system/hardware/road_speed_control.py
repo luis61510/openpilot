@@ -140,7 +140,11 @@ class TeslaCAN:
         self.units_ns = event.logMonoTime if event.valid and len(frame.dat) == 8 else 0
         if self.units_ns:
           self.metric = bool(frame.dat[3] & 1)
-          raw_setting = frame.dat[2] if frame.dat[1] >> 4 == 2 else None
+          # DI_cruiseState is bits 12..14; bit 15 is the LSB of
+          # the 9-bit DI_digitalSpeed field and must not enter the state.
+          cruise_state = (frame.dat[1] >> 4) & 0x07
+          raw_speed = ((frame.dat[1] >> 7) & 0x01) | (frame.dat[2] << 1)
+          raw_setting = raw_speed * 0.5 if cruise_state == 2 else None
           self.stock_setting = round(raw_setting * (1. if self.metric else 1.609344)) if raw_setting is not None else None
       elif frame.src == 2 and frame.address == 923 and event.logMonoTime > self.limit_ns:
         self.limit_ns = event.logMonoTime if event.valid and len(frame.dat) == 8 else 0
