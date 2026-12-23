@@ -62,6 +62,18 @@ class TestRoadControl(unittest.TestCase):
       self.tick(40, 80)
     self.assertEqual(self.tick(40, 80)[1], [59])
 
+  def test_assist_off_never_retries_an_unacknowledged_tick(self):
+    for _ in range(11):
+      self.tick(100, 50)
+    self.assertIsNotNone(self.ctrl.pending)
+
+    self.ctrl.assist_enabled = False
+    for _ in range(30):
+      self.assertFalse(self.tick(100, 50)[1])
+    self.assertIsNone(self.ctrl.pending)
+    self.assertTrue(self.ctrl.sync_fault)
+    self.assertEqual(self.ctrl.feedback_status, "assist_off")
+
   def test_imperial_stock_setpoint_is_normalized_to_kph(self):
     can = road.TeslaCAN()
     frame = NS(address=646, dat=bytes([0, 32, 50, 0, 0, 0, 0, 0]), src=0)
