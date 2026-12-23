@@ -47,6 +47,13 @@ class TestRoadControl(unittest.TestCase):
       self.ctrl.append_tick(sends, self.cs, self.cc)
     return cap, [d[3] for a, d, b in sends if a == 962 and b == 1]
 
+  def test_imperial_stock_setpoint_is_normalized_to_kph(self):
+    can = road.TeslaCAN()
+    frame = NS(address=646, dat=bytes([0, 32, 50, 0, 0, 0, 0, 0]), src=0)
+    can.observe(NS(can=(frame,), logMonoTime=self.now, valid=True))
+    self.assertFalse(can.metric)
+    self.assertEqual(can.stock_setting, 80)
+
   def test_status_without_chassis_speed(self):
     self.tick()
     with (patch.object(road, "config", return_value=self.cfg),
@@ -61,8 +68,9 @@ class TestRoadControl(unittest.TestCase):
     for _ in range(10):
       self.assertEqual(self.tick(100), (50, []))
     self.assertEqual(self.tick(100, 55), (80, [5]))
-    for _ in range(70):
-      self.assertEqual(self.tick(100, 55)[1], [])
+    for i in range(70):
+      ticks = self.tick(100, 55)[1]
+      self.assertEqual(ticks, [5] if i in (22, 45) else [])
     self.assertTrue(self.ctrl.sync_fault)
     self.assertEqual(self.ctrl.row["state"], "blocked")
     self.assertEqual(self.ctrl.cap, 50.)
