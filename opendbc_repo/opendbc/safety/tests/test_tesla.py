@@ -530,9 +530,10 @@ class TestTeslaLongitudinalSafety(TestTeslaSafetyBase):
     self.assertTrue(self._tx(wheel(5)))
     self.assertFalse(self._tx(wheel(1)))
     self.assertTrue(self._rx(wheel()))
-    engage(55)
     self.safety.set_timer(1530000)
-    # The safety hook requires a fresh neutral wheel frame before every command.
+    # Refresh DI_state and DAS_control after advancing time: wheel commands require
+    # fresh longitudinal-control ownership as well as a fresh neutral wheel frame.
+    engage(55)
     self.assertTrue(self._rx(wheel()))
     self.assertTrue(self._tx(wheel(59)))
     self.assertTrue(self._rx(wheel()))
