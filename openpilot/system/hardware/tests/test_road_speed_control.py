@@ -35,15 +35,17 @@ class TestRoadControl(unittest.TestCase):
     self.ctrl.next_map = self.ctrl.last_tx = 0
     self.ctrl.reset()
 
-  def tick(self, limit=80, speed=50, tick=0, lateral=False, control=True, confirm=None, stock=None):
+  def tick(self, limit=80, speed=50, tick=0, lateral=False, control=True, confirm=None, stock=None,
+           metric=True, cruise_kph=None):
     self.now += 100_000_000
     self.sm.logMonoTime = dict.fromkeys(self.sm, self.now)
     self.cs.vCruise = self.cs.vCruiseCluster = speed
-    self.cs.cruiseState.speed = speed / 3.6
+    self.cs.cruiseState.speed = (speed if cruise_kph is None else cruise_kph) / 3.6
     self.ctrl.settings = self.cfg, {"ns": self.now, "token": confirm}, self.now
-    stock_value = speed if stock is None else stock
+    stock_value = (speed if metric else speed / 1.609344) if stock is None else stock
     raw_speed = int(round(stock_value * 2))
-    di_state = bytes([0, (2 << 4) | ((raw_speed & 1) << 7), (raw_speed >> 1) & 0xFF, 1, 0, 0, 0, 0])
+    di_state = bytes([0, (2 << 4) | ((raw_speed & 1) << 7), (raw_speed >> 1) & 0xFF,
+                       int(metric), 0, 0, 0, 0])
     frames = [(646, di_state, 0), (923, bytes([0, limit//5, 0, 0, 0, 0, 0, 0]), 2),
               (962, bytes([1, 0, 0, tick, 0, 0, 0, 0]), 1)]
     sends = [(0x2B9, bytes([0, 64, 0, 0, 0, 0, 0, 0]), 0)] if control else []
@@ -80,6 +82,21 @@ class TestRoadControl(unittest.TestCase):
     self.assertIsNone(self.ctrl.pending)
     self.assertTrue(self.ctrl.sync_fault)
     self.assertEqual(self.ctrl.feedback_status, "assist_off")
+
+  def test_imperial_cruise_speed_allows_wheel_sync(self):
+    # Tesla's exact mph speed converts to a fractional km/h value, while
+    # vCruise and the decoded stock setpoint are rounded to whole km/h.
+    for mph, set_kph in ((50., 80), (55., 89)):
+      with self.subTest(mph=mph):
+        self.ctrl.reset()
+        self.ctrl.assist_enabled = True
+        sent = []
+        for _ in range(15):
+          _, ticks = self.tick(limit=70, speed=set_kph, metric=False,
+                               cruise_kph=mph * 1.609344)
+          sent.extend(ticks)
+        self.assertEqual(sent, [59])
+        self.assertIsNotNone(self.ctrl.pending)
 
   def test_imperial_stock_setpoint_is_normalized_to_kph(self):
     can = road.TeslaCAN()
