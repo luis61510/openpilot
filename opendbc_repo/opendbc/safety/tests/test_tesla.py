@@ -542,6 +542,11 @@ class TestTeslaLongitudinalSafety(TestTeslaSafetyBase):
     self.assertTrue(self._rx(self.packer.make_can_msg_safety("DI_state", 0, {"DI_cruiseState": 2, "DI_speedUnits": 0, "DI_digitalSpeed": 50})))
     self.assertTrue(self._tx(self._long_control_msg(50, acc_state=4)))
     self.safety.set_timer(2040000)
+    # Refresh all time-gated inputs after advancing the safety timer. This stage
+    # uses imperial units, so refresh DI_state explicitly instead of engage().
+    self.assertTrue(self._rx(self._vehicle_moving_msg(10)))
+    self.assertTrue(self._rx(self.packer.make_can_msg_safety("DI_state", 0, {"DI_cruiseState": 2, "DI_speedUnits": 0, "DI_digitalSpeed": 50})))
+    self.assertTrue(self._tx(self._long_control_msg(50, acc_state=4)))
     self.assertTrue(self._rx(wheel()))
     self.assertTrue(self._tx(wheel(5)))
     engage()
