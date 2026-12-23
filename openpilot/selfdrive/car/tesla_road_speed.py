@@ -190,7 +190,7 @@ class RoadSpeed:
     self.active = active and row["set_kph"] is not None
     if self.active or cfg["mode"] == 0 or (not engaged and healthy):
       self.cap = float(row["target"] or 0.)
-    self.automatic_setting = (self.active and not self.policy.manual and
+    self.automatic_setting = (self.assist_enabled and self.active and not self.policy.manual and
                               (self.pending is not None or road.recent(now, self.feedback_ns, .2)))
     if self.sync_fault:
       sync_state = "fault"
