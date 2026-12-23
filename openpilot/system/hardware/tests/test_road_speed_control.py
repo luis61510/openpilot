@@ -29,6 +29,8 @@ class TestRoadControl(unittest.TestCase):
     self.sm.valid = dict.fromkeys(self.sm, True)
     self.ctrl = RoadSpeed.__new__(RoadSpeed)
     self.ctrl.has_bus = True
+    self.ctrl.assist_enabled = True
+    self.ctrl.params = NS(get=lambda key, return_default=True: 3)
     self.ctrl.maps, self.ctrl.gps, self.ctrl.sync = self.sm, "gpsLocation", True
     self.ctrl.next_map = self.ctrl.last_tx = 0
     self.ctrl.reset()
@@ -46,6 +48,19 @@ class TestRoadControl(unittest.TestCase):
       cap = self.ctrl.update([(self.now, frames)], self.cs, self.sm, lateral)
       self.ctrl.append_tick(sends, self.cs, self.cc)
     return cap, [d[3] for a, d, b in sends if a == 962 and b == 1]
+
+  def test_speed_limit_mode_gates_automatic_wheel_sync(self):
+    self.ctrl.assist_enabled = False
+    for _ in range(12):
+      cap, ticks = self.tick(40, 80)
+      self.assertEqual(cap, 40.)
+      self.assertFalse(ticks)
+    self.assertFalse(self.ctrl.automatic_setting)
+
+    self.ctrl.assist_enabled = True
+    for _ in range(8):
+      self.tick(40, 80)
+    self.assertEqual(self.tick(40, 80)[1], [59])
 
   def test_imperial_stock_setpoint_is_normalized_to_kph(self):
     can = road.TeslaCAN()
