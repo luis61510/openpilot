@@ -60,12 +60,12 @@ class TestRoadControl(unittest.TestCase):
   def test_feedback_and_timeout(self):
     for _ in range(10):
       self.assertEqual(self.tick(100), (50, []))
-    self.assertEqual(self.tick(100), (80, [1]))
+    self.assertEqual(self.tick(100), (80, [5]))
     for _ in range(4):
-      self.assertEqual(self.tick(100, 51), (80, []))
-    self.assertEqual(self.tick(100, 51), (80, [1]))
-    for _ in range(18):
-      self.assertEqual(self.tick(100, 51)[1], [])
+      self.assertEqual(self.tick(100, 55), (80, []))
+    self.assertEqual(self.tick(100, 55), (80, [5]))
+    for _ in range(45):
+      self.assertEqual(self.tick(100, 55)[1], [])
     self.assertTrue(self.ctrl.sync_fault)
     self.assertEqual(self.ctrl.row["state"], "blocked")
     self.assertEqual(self.ctrl.cap, 50.)
@@ -73,9 +73,9 @@ class TestRoadControl(unittest.TestCase):
   def test_timeout_and_late_feedback_preserve_lower_caps(self):
     for i in range(20):
       cap, ticks = self.tick(40, 80)
-      self.assertEqual(ticks, [63] if i == 5 else [])
+      self.assertEqual(ticks, [59] if i == 5 else [])
     self.assertTrue(self.ctrl.sync_fault)
-    self.assertEqual(self.tick(40, 79), (40., []))
+    self.assertEqual(self.tick(40, 75), (40., []))
     for _ in range(8):
       cap, ticks = self.tick(30, 79)
       self.assertFalse(ticks)
@@ -98,15 +98,15 @@ class TestRoadControl(unittest.TestCase):
     self.cfg["mode"] = 1
     for _ in range(5):
       self.tick(40)
-    self.assertEqual(self.tick(40), (40, [63]))
-    self.assertEqual(self.tick(40, 51, 1), (51, []))
+    self.assertEqual(self.tick(40), (40, [59]))
+    self.assertEqual(self.tick(40, 45, 5), (45, []))
     self.assertEqual(self.ctrl.row["state"], "manual")
 
   def test_confirm(self):
     self.cfg["mode"] = 3
     for _ in range(15):
       self.assertEqual(self.tick(confirm="old"), (50, []))
-    self.assertEqual(self.tick(confirm=self.ctrl.row["token"]), (80, [1]))
+    self.assertEqual(self.tick(confirm=self.ctrl.row["token"]), (80, [5]))
 
   def test_guards(self):
     for guard in ("lateral", "gas", "brake", "cancel", "sync", "inactive", "stock", "stale", "decel"):
@@ -144,7 +144,7 @@ class TestRoadControl(unittest.TestCase):
         self.assertFalse(self.tick()[1])
       self.assertEqual(self.ctrl.row["sync_state"], "limited")
     self.sm.valid["longitudinalPlanSP"] = True
-    self.assertEqual(self.tick()[1], [1])
+    self.assertEqual(self.tick()[1], [5])
     self.tick()
     self.assertEqual(self.ctrl.row["sync_state"], "pending")
     self.sm["pandaStates"][0].safetyTxBlocked += 1
@@ -184,7 +184,7 @@ class TestRoadControl(unittest.TestCase):
     self.assertFalse(any(absent))
     self.assertTrue(seen and not any(seen))
     self.assertEqual(without, reconnect)
-    self.assertEqual(without[5][:2], (40, [63]))
+    self.assertEqual(without[5][:2], (40, [59]))
 
   def test_panda_firmware_matrix(self):
     for field, value, state in (("teslaCapabilitiesKnown", False, "unknown"), ("teslaLongConfigured", False, "no_long"),

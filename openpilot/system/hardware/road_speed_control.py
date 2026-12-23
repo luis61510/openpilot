@@ -140,7 +140,8 @@ class TeslaCAN:
         self.units_ns = event.logMonoTime if event.valid and len(frame.dat) == 8 else 0
         if self.units_ns:
           self.metric = bool(frame.dat[3] & 1)
-          self.stock_setting = frame.dat[2] if self.metric and frame.dat[1] >> 4 == 2 else None
+          raw_setting = frame.dat[2] if frame.dat[1] >> 4 == 2 else None
+          self.stock_setting = round(raw_setting * (1. if self.metric else 1.609344)) if raw_setting is not None else None
       elif frame.src == 2 and frame.address == 923 and event.logMonoTime > self.limit_ns:
         self.limit_ns = event.logMonoTime if event.valid and len(frame.dat) == 8 else 0
         if self.limit_ns:

@@ -227,6 +227,7 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
     safety.tesla_wheel_di_ts = safety_ts;
     // DI_digitalSpeed is a 9-bit half-unit field starting at bit 15.
     safety.tesla_wheel_speed = msg->data[2];
+    safety.tesla_wheel_metric = (msg->data[3] & 1U) != 0U;
     if (!safety.tesla_wheel_cruise || (safety.tesla_wheel_expected == safety.tesla_wheel_speed)) {
       safety.tesla_wheel_expected = 0U;
     }
@@ -306,9 +307,13 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
     if (!safety_setup.tesla_longitudinal || !safety_setup.tesla_has_vehicle_bus || !safety.controls_allowed ||
         !safety.cruise_engaged_prev || !safety.vehicle_moving || safety.brake_pressed || safety.gas_pressed ||
         safety.tesla_stock_aeb || !tesla_is_op_owned() || !safety.tesla_wheel_cruise || !safety.tesla_wheel_long ||
-        (safety.tesla_wheel_expected != 0U) || (safety.tesla_wheel_speed < 30U) ||
-        ((tick == 1U) && (safety.tesla_wheel_speed >= 130U)) || ((tick == 63U) && (safety.tesla_wheel_speed <= 30U)) ||
-        !safety.tesla_wheel_ready || ((tick != 1U) && (tick != 63U)) ||
+        (safety.tesla_wheel_expected != 0U) ||
+        (safety.tesla_wheel_metric ? ((safety.tesla_wheel_speed < 30U) || (safety.tesla_wheel_speed > 130U)) :
+                                     ((safety.tesla_wheel_speed < 20U) || (safety.tesla_wheel_speed > 80U))) ||
+        ((tick == 1U || tick == 5U) && (safety.tesla_wheel_speed + tick > (safety.tesla_wheel_metric ? 130U : 80U))) ||
+        ((tick == 63U || tick == 59U) && (safety.tesla_wheel_speed < ((tick == 59U) ? 5U : 1U) +
+                                         (safety.tesla_wheel_metric ? 30U : 20U))) ||
+        !safety.tesla_wheel_ready || ((tick != 1U) && (tick != 5U) && (tick != 59U) && (tick != 63U)) ||
         (safety_get_ts_elapsed(safety_ts, safety.tesla_wheel_rx_ts) > 250000U) ||
         (safety_get_ts_elapsed(safety_ts, safety.tesla_wheel_di_ts) > 250000U) ||
         (safety_get_ts_elapsed(safety_ts, safety.tesla_wheel_long_ts) > 50000U) ||
@@ -323,7 +328,8 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
     }
     if (!violation) {
       safety.tesla_wheel_ready = false;
-      safety.tesla_wheel_expected = (tick == 1U) ? (safety.tesla_wheel_speed + 1U) : (safety.tesla_wheel_speed - 1U);
+      const int8_t wheel_delta = ((tick == 1U) ? 1 : (tick == 5U) ? 5 : (tick == 59U) ? -5 : -1);
+      safety.tesla_wheel_expected = (uint8_t)((int16_t)safety.tesla_wheel_speed + wheel_delta);
       safety.tesla_wheel_sent = true;
       safety.tesla_wheel_tx_ts = safety_ts;
     }

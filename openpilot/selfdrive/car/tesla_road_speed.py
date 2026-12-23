@@ -32,6 +32,8 @@ class RoadSpeed:
     self.blocked_count = None
     self.feedback_ns = 0
     self.feedback_status = "idle"
+    self.retry_count = 0
+    self.retry_after = 0
     self.preview_start = self.preview_limit = None
     self.active = False
     self.cap = 0.
@@ -83,8 +85,6 @@ class RoadSpeed:
       ceiling = getattr(sm["longitudinalPlanSP"], "roadSpeedCeilingKph", 0.)
       if 0. < ceiling <= 130.:
         self.planner_limit = ceiling
-    if not self.can.metric:
-      return "units"
     if not road.recent(now, self.can.wheel_ns, .25) or not road.recent(now, self.can.units_ns, .25):
       return "stale"
     return "ready"
@@ -122,29 +122,52 @@ class RoadSpeed:
         self.policy.manual = True
         self.feedback_status = "manual"
         self.pending = None
-      elif not active or not self.panda_ready or not self.can.metric or not road.recent(now, sent, 1.2):
-        self.feedback_status = "timeout" if not road.recent(now, sent, 1.2) else "interrupted"
+      elif not active or not self.panda_ready:
+        self.feedback_status = "interrupted"
         self.sync_fault = True
         self.pending = None
-      elif self.can.units_ns > sent and road.recent(now, self.can.units_ns, .25):
-        # Raw and processed setpoints may arrive in separate cycles. Never retransmit a pending step.
-        expected = before + direction
+      else:
+        expected = before + direction * step_kph
         cruise = cs.cruiseState.speed * 3.6
         setting = round(cs.vCruise) if 0 < cs.vCruise <= 200 else None
         stock = self.can.stock_setting
-        if (setting not in (before, expected) or stock not in (before, expected) or
-            not (abs(cruise - expected) < .1 or abs(cruise - before) < .1)):
-          self.sync_fault = True
-          self.feedback_status = "mismatch"
-          self.pending = None
-        elif setting == expected and stock == expected and abs(cruise - expected) < .1:
-          self.policy.last_set = expected
-          self.feedback_ns = now
-          self.feedback_status = "recovered" if self.feedback_status == "partial" else "ok"
-          self.pending = None
-        elif setting == expected or stock == expected or abs(cruise - expected) < .1:
-          self.feedback_status = "partial"
-          self.policy.last_set = setting
+        close = lambda value, target: value is not None and abs(value - target) < 0.9
+        if self.can.units_ns > sent and road.recent(now, self.can.units_ns, .25):
+          setting_ok = close(setting, before) or close(setting, expected)
+          stock_ok = close(stock, before) or close(stock, expected)
+          cruise_ok = abs(cruise - expected) < .9 or abs(cruise - before) < .9
+          if not (setting_ok and stock_ok and cruise_ok):
+            self.sync_fault = True
+            self.feedback_status = "mismatch"
+            self.pending = None
+          elif close(setting, expected) and close(stock, expected) and abs(cruise - expected) < .9:
+            self.policy.last_set = round(expected)
+            self.feedback_ns = now
+            self.feedback_status = "recovered" if self.feedback_status == "partial" else "ok"
+            self.pending = None
+            self.retry_count = 0
+            self.retry_after = 0
+          elif close(setting, expected) or close(stock, expected) or abs(cruise - expected) < .9:
+            self.feedback_status = "partial"
+            self.policy.last_set = setting
+        if self.pending and not road.recent(now, sent, 1.2):
+          # Retry only when every independent setpoint observation still shows
+          # the pre-command value; never replay a delayed or partial acknowledgement.
+          if (self.can.units_ns > sent and road.recent(now, self.can.units_ns, .25) and
+              close(setting, before) and close(stock, before) and abs(cruise - before) < .9):
+            self.pending = None
+            if self.retry_count < 2:
+              self.retry_count += 1
+              self.retry_after = now + 1_000_000_000
+              self.feedback_status = "cooldown"
+            else:
+              self.sync_fault = True
+              self.feedback_status = "timeout"
+              self.pending = None
+          else:
+            self.sync_fault = True
+            self.feedback_status = "timeout"
+            self.pending = None
 
     # A missing or inconsistent acknowledgement is not a driver override.
     # Keep lower caps and accept new reductions until the next engagement.
@@ -194,7 +217,7 @@ class RoadSpeed:
     if not (self.active and self.sync and self.panda_ready and row["sync_state"] == "ready" and self.pending is None and
             row["state"] in ("up", "down", "ahead", "hold") and not row["conflict"] and
             road.recent(now, row["ns"], .05) and now - self.last_tx >= 500_000_000 and
-            can.metric and can.template and road.recent(now, can.wheel_ns, .25) and road.recent(now, can.units_ns, .25) and
+            can.template and road.recent(now, can.wheel_ns, .25) and now >= self.retry_after and road.recent(now, can.units_ns, .25) and
             cs.cruiseState.enabled and cs.vEgo > 1 and cc.enabled and cc.longActive and not cc.cruiseControl.cancel):
       return
     # Same cycle as an active DAS_control, never during standby, cancel or stock AP ownership.
@@ -206,13 +229,16 @@ class RoadSpeed:
     if not abs(cs.cruiseState.speed * 3.6 - current) < .1:
       return
     direction = 1 if target > current else -1
+    unit_kph = 1. if can.metric else 1.609344
+    step = 5 if abs(target - current) / unit_kph >= 5 else 1
+    step_kph = step * unit_kph
     if direction > 0 and (self.planner_limit < current + 1 or row["cfg"]["mode"] < 2 or target > row["cfg"]["maximum"] or
                           self.policy.before_raise is None or not cc.actuators.accel >= 0):
       return
     data = bytearray(can.template)
-    data[3] |= direction & 63
+    data[3] |= (direction * step) & 63
     sends.append((0x3C2, bytes(data), 1))
     can.template = None
     self.last_tx = now
-    self.pending = now, current, direction
+    self.pending = now, current, direction, step_kph
     self.feedback_status = "pending"

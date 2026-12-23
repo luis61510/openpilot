@@ -351,6 +351,7 @@ typedef struct {
   bool tesla_wheel_ready;
   bool tesla_wheel_sent;
   uint8_t tesla_wheel_speed;
+  bool tesla_wheel_metric;
   uint8_t tesla_wheel_expected;
   bool tesla_wheel_cruise;
   bool tesla_wheel_long;
