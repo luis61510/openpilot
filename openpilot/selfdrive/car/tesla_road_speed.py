@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP, TeslaSafetyFlagsSP
 from openpilot.system.hardware import road_speed_control as road
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode
 
 
 class RoadSpeed:
@@ -11,8 +12,10 @@ class RoadSpeed:
     from openpilot.cereal import messaging
     from openpilot.common.gps import get_gps_location_service
     self.gps = get_gps_location_service(params)
+    self.params = params
     self.maps = messaging.SubMaster(["liveMapDataSP", self.gps])
     cfg = road.config()
+    self.assist_enabled = params.get("SpeedLimitMode", return_default=True) == Mode.assist
     self.has_bus = bool(cp_sp.flags & TeslaFlagsSP.SPEED_WHEEL)
     self.sync = cfg["enabled"] and cfg["sync"] and self.has_bus
     if self.sync:
@@ -42,6 +45,7 @@ class RoadSpeed:
     # Only the params thread touches files. STATUS is diagnostic only.
     row = self.row
     cfg = road.config()
+    self.assist_enabled = self.params.get("SpeedLimitMode", return_default=True) == Mode.assist
     if self.settings[0]["enabled"] and not cfg["enabled"] and road.read(road.CONFIG).get("enabled") is not False:
       return  # unreadable config: age out the snapshot without lifting the last cap
     self.settings = cfg, road.read(road.CONFIRM) if row.get("token") else {}, time.monotonic_ns()
@@ -158,7 +162,10 @@ class RoadSpeed:
           if (self.can.units_ns > sent and road.recent(now, self.can.units_ns, .25) and
               close(setting, before) and close(stock, before) and abs(cruise - before) < .9):
             self.pending = None
-            if self.retry_count < 2:
+            if not self.assist_enabled:
+              self.sync_fault = True
+              self.feedback_status = "assist_off"
+            elif self.retry_count < 2:
               self.retry_count += 1
               self.retry_after = now + 1_000_000_000
               self.feedback_status = "cooldown"
@@ -216,7 +223,7 @@ class RoadSpeed:
   def append_tick(self, sends, cs, cc):
     now = time.monotonic_ns()
     row, can = self.row, self.can
-    if not (self.active and self.sync and self.panda_ready and row["sync_state"] == "ready" and self.pending is None and
+    if not (self.assist_enabled and self.active and self.sync and self.panda_ready and row["sync_state"] == "ready" and self.pending is None and
             row["state"] in ("up", "down", "ahead", "hold") and not row["conflict"] and
             road.recent(now, row["ns"], .05) and now - self.last_tx >= 500_000_000 and
             can.template and road.recent(now, can.wheel_ns, .25) and now >= self.retry_after and road.recent(now, can.units_ns, .25) and
