@@ -78,7 +78,7 @@ ss -lntp | grep 10110
 ## Android GNSS Master
 
 Configure the Android app as a TCP client:
-- Host: the C4 Wi-Fi/LAN IP address (currently `192.168.1.170`)
+- Host: the C4 current Wi-Fi/LAN IPv4 address (do not assume a fixed address; check the active interface on C4 or the router DHCP client list)
 - Port: `10110`
 - Protocol: TCP client
 
