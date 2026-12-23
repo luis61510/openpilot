@@ -122,6 +122,8 @@ class RoadSpeed:
         self.policy.manual = True
         self.feedback_status = "manual"
         self.pending = None
+        self.retry_count = 0
+        self.retry_after = 0
       elif not active or not self.panda_ready:
         self.feedback_status = "interrupted"
         self.sync_fault = True
