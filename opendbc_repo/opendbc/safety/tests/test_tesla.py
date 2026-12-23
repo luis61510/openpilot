@@ -532,6 +532,8 @@ class TestTeslaLongitudinalSafety(TestTeslaSafetyBase):
     self.assertTrue(self._rx(wheel()))
     engage(55)
     self.safety.set_timer(1530000)
+    # The safety hook requires a fresh neutral wheel frame before every command.
+    self.assertTrue(self._rx(wheel()))
     self.assertTrue(self._tx(wheel(59)))
     self.assertTrue(self._rx(wheel()))
     # Imperial DI_state uses the same tick encoding but mph bounds.
