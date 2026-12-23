@@ -96,7 +96,7 @@ def make_nmea(gps) -> bytes | None:
 
   gga = nmea_sentence(
     f"GPGGA,{time_field},{lat_field},{lat_hemi},{lon_field},{lon_hemi},"
-    f"1,{satellites:02d},,{altitude:.1f},M,,M,,"
+    f"1,{satellites:02d},99.9,{altitude:.1f},M,,M,,"
   )
   rmc = nmea_sentence(
     f"GPRMC,{time_field},A,{lat_field},{lat_hemi},{lon_field},{lon_hemi},"
