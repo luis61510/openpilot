@@ -237,7 +237,9 @@ class RoadSpeed:
     if (current == target or current < min_kph or target < min_kph or not 30 <= target <= 130 or
         can.stock_setting is None or abs(can.stock_setting - current) >= .9):
       return
-    if not abs(cs.cruiseState.speed * 3.6 - current) < .1:
+    # Tesla's imperial setpoint is quantized in 0.5 mph steps. After conversion,
+    # its exact km/h value can differ from the rounded policy setpoint by ~0.8 km/h.
+    if not abs(cs.cruiseState.speed * 3.6 - current) < 0.9:
       return
     direction = 1 if target > current else -1
     unit_kph = 1. if can.metric else 1.609344
