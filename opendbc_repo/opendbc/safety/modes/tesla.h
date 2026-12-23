@@ -223,7 +223,9 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
                           (cruise_state == 7U);    // PRE_CANCEL
     cruise_engaged = cruise_engaged && !tesla_stock_in_control();
 
-    safety.tesla_wheel_cruise = cruise_engaged && (cruise_state == 2U) && GET_BIT(msg, 24U);
+    // DI_speedUnits is bit 24 (1=metric, 0=imperial), not a cruise-enable flag.
+    // Both unit systems must permit wheel setpoint synchronization.
+    safety.tesla_wheel_cruise = cruise_engaged && (cruise_state == 2U);
     safety.tesla_wheel_di_ts = safety_ts;
     // DI_digitalSpeed is a 9-bit half-unit field starting at bit 15.
     safety.tesla_wheel_speed = msg->data[2];
