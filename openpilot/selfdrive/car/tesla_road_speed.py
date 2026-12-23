@@ -226,13 +226,15 @@ class RoadSpeed:
     if not any(a == 0x2B9 and b == 0 and d[1] >> 4 == 4 for a, d, b in sends):
       return
     current, target = row["set_kph"], row["target"]
-    if current == target or current < 30 or not 30 <= target <= 130 or can.stock_setting != current:
+    min_kph = 30. if can.metric else 20. * 1.609344
+    if (current == target or current < min_kph or target < min_kph or not 30 <= target <= 130 or
+        can.stock_setting is None or abs(can.stock_setting - current) >= .9):
       return
     if not abs(cs.cruiseState.speed * 3.6 - current) < .1:
       return
     direction = 1 if target > current else -1
     unit_kph = 1. if can.metric else 1.609344
-    step = 5 if abs(target - current) / unit_kph >= 5 else 1
+    step = 5 if abs(target - current) >= (5 * unit_kph - .5) else 1
     step_kph = step * unit_kph
     if direction > 0 and (self.planner_limit < current + 1 or row["cfg"]["mode"] < 2 or target > row["cfg"]["maximum"] or
                           self.policy.before_raise is None or not cc.actuators.accel >= 0):
