@@ -7,6 +7,7 @@ from opendbc.car.tesla.interface import CarInterface
 from opendbc.car.tesla.fingerprints import FW_VERSIONS
 from opendbc.car.tesla.radar_interface import RADAR_START_ADDR
 from opendbc.car.tesla.values import CAR
+from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP, TeslaSafetyFlagsSP
 
 Ecu = CarParams.Ecu
 
@@ -75,3 +76,37 @@ class TestTeslaFingerprint(unittest.TestCase):
         fingerprint[1][RADAR_START_ADDR] = 8
       CP = CarInterface.get_params(CAR.TESLA_MODEL_X, fingerprint, [], False, False, False)
       assert CP.radarUnavailable  # Always unavailable since no radar DBC
+
+  def test_speed_wheel_sets_panda_safety_param(self):
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[1][0x3DF] = 8
+    fingerprint[1][0x3C2] = 8
+
+    CP = CarInterface.get_params(CAR.TESLA_MODEL_Y, fingerprint, [], True, False, False)
+    CP_SP = CarInterface.get_params_sp(CP, CAR.TESLA_MODEL_Y, fingerprint, [], True, False, False)
+
+    self.assertTrue(CP_SP.flags & TeslaFlagsSP.SPEED_WHEEL)
+    self.assertTrue(CP_SP.safetyParam & TeslaSafetyFlagsSP.SPEED_WHEEL)
+    self.assertTrue(CP_SP.safetyParam & TeslaSafetyFlagsSP.HAS_VEHICLE_BUS)
+
+  def test_speed_wheel_safety_param_requires_wheel_fingerprint(self):
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[1][0x3DF] = 8
+
+    CP = CarInterface.get_params(CAR.TESLA_MODEL_Y, fingerprint, [], True, False, False)
+    CP_SP = CarInterface.get_params_sp(CP, CAR.TESLA_MODEL_Y, fingerprint, [], True, False, False)
+
+    self.assertFalse(CP_SP.flags & TeslaFlagsSP.SPEED_WHEEL)
+    self.assertFalse(CP_SP.safetyParam & TeslaSafetyFlagsSP.SPEED_WHEEL)
+    self.assertTrue(CP_SP.safetyParam & TeslaSafetyFlagsSP.HAS_VEHICLE_BUS)
+
+  def test_speed_wheel_safety_param_requires_openpilot_longitudinal(self):
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[1][0x3DF] = 8
+    fingerprint[1][0x3C2] = 8
+
+    CP = CarInterface.get_params(CAR.TESLA_MODEL_Y, fingerprint, [], False, False, False)
+    CP_SP = CarInterface.get_params_sp(CP, CAR.TESLA_MODEL_Y, fingerprint, [], False, False, False)
+
+    self.assertFalse(CP_SP.flags & TeslaFlagsSP.SPEED_WHEEL)
+    self.assertFalse(CP_SP.safetyParam & TeslaSafetyFlagsSP.SPEED_WHEEL)
