@@ -92,7 +92,7 @@ class TestRoadControl(unittest.TestCase):
         self.ctrl.assist_enabled = True
         sent = []
         for _ in range(15):
-          _, ticks = self.tick(limit=70, speed=set_kph, metric=False,
+          _, ticks = self.tick(limit=40, speed=set_kph, metric=False,
                                cruise_kph=mph * 1.609344)
           sent.extend(ticks)
         self.assertEqual(sent, [59])
