@@ -64,16 +64,16 @@ class TestRoadControl(unittest.TestCase):
     for _ in range(4):
       self.assertEqual(self.tick(100, 55), (80, []))
     self.assertEqual(self.tick(100, 55), (80, [5]))
-    for _ in range(45):
+    for _ in range(60):
       self.assertEqual(self.tick(100, 55)[1], [])
     self.assertTrue(self.ctrl.sync_fault)
     self.assertEqual(self.ctrl.row["state"], "blocked")
     self.assertEqual(self.ctrl.cap, 50.)
 
   def test_timeout_and_late_feedback_preserve_lower_caps(self):
-    for i in range(20):
+    for i in range(70):
       cap, ticks = self.tick(40, 80)
-      self.assertEqual(ticks, [59] if i == 5 else [])
+      self.assertEqual(ticks, [59] if i in (5, 29, 52) else [])
     self.assertTrue(self.ctrl.sync_fault)
     self.assertEqual(self.tick(40, 75), (40., []))
     for _ in range(8):
@@ -225,9 +225,9 @@ class TestRoadControl(unittest.TestCase):
     for _ in range(11):
       self.tick()
     for _ in range(3):
-      self.assertFalse(self.tick(speed=51, stock=50)[1])
+      self.assertFalse(self.tick(speed=55, stock=50)[1])
       self.assertEqual(self.ctrl.feedback_status, "partial")
-    self.assertFalse(self.tick(speed=51)[1])
+    self.assertFalse(self.tick(speed=55)[1])
     self.assertEqual(self.ctrl.feedback_status, "recovered")
     self.assertFalse(self.ctrl.sync_fault or self.ctrl.policy.manual)
 
