@@ -235,7 +235,7 @@ class TestRoadControl(unittest.TestCase):
     for _ in range(11):
       self.tick()
     for _ in range(15):
-      self.assertFalse(self.tick(speed=51, stock=50)[1])
+      self.assertFalse(self.tick(speed=55, stock=50)[1])
     self.assertEqual(self.ctrl.feedback_status, "timeout")
     for _ in range(30):
       self.assertFalse(self.tick(speed=51)[1])
