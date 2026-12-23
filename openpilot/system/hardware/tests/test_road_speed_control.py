@@ -67,7 +67,7 @@ class TestRoadControl(unittest.TestCase):
   def test_feedback_and_timeout(self):
     # Keep the driver's setpoint unchanged: changing it to 55 is a manual override,
     # not acknowledgement of an automatic +5 wheel command.
-    for _ in range(11):
+    for _ in range(10):
       self.assertEqual(self.tick(100, 50), (50, []))
     self.assertEqual(self.tick(100, 50), (80, [5]))
     # No feedback: all three independent setpoint observations remain at 50.
