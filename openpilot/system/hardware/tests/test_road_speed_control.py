@@ -41,7 +41,10 @@ class TestRoadControl(unittest.TestCase):
     self.cs.vCruise = self.cs.vCruiseCluster = speed
     self.cs.cruiseState.speed = speed / 3.6
     self.ctrl.settings = self.cfg, {"ns": self.now, "token": confirm}, self.now
-    frames = [(646, bytes([0, 32, speed if stock is None else stock, 1, 0, 0, 0, 0]), 0), (923, bytes([0, limit//5, 0, 0, 0, 0, 0, 0]), 2),
+    stock_value = speed if stock is None else stock
+    raw_speed = int(round(stock_value * 2))
+    di_state = bytes([0, (2 << 4) | ((raw_speed & 1) << 7), (raw_speed >> 1) & 0xFF, 1, 0, 0, 0, 0])
+    frames = [(646, di_state, 0), (923, bytes([0, limit//5, 0, 0, 0, 0, 0, 0]), 2),
               (962, bytes([1, 0, 0, tick, 0, 0, 0, 0]), 1)]
     sends = [(0x2B9, bytes([0, 64, 0, 0, 0, 0, 0, 0]), 0)] if control else []
     with patch("time.monotonic_ns", return_value=self.now):
@@ -80,10 +83,28 @@ class TestRoadControl(unittest.TestCase):
 
   def test_imperial_stock_setpoint_is_normalized_to_kph(self):
     can = road.TeslaCAN()
-    frame = NS(address=646, dat=bytes([0, 32, 50, 0, 0, 0, 0, 0]), src=0)
+    # 50 mph is raw 100 (9-bit, 0.5 mph per count); bit 24 selects MPH.
+    frame = NS(address=646, dat=bytes([0, 2 << 4, 50, 0, 0, 0, 0, 0]), src=0)
     can.observe(NS(can=(frame,), logMonoTime=self.now, valid=True))
     self.assertFalse(can.metric)
     self.assertEqual(can.stock_setting, 80)
+
+  def test_di_state_decodes_9_bit_speed_without_corrupting_cruise_state(self):
+    for metric, value, expected in ((True, 50., 50), (True, 50.5, 50), (False, 50., 80), (False, 50.5, 81)):
+      with self.subTest(metric=metric, value=value):
+        can = road.TeslaCAN()
+        raw = int(round(value * 2))
+        frame = NS(address=646,
+                   dat=bytes([0, (2 << 4) | ((raw & 1) << 7), (raw >> 1) & 0xFF,
+                              int(metric), 0, 0, 0, 0]), src=0)
+        can.observe(NS(can=(frame,), logMonoTime=self.now, valid=True))
+        self.assertEqual(can.stock_setting, expected)
+
+    # Cruise state 1 must remain standby even when digitalSpeed bit 0 is set.
+    can = road.TeslaCAN()
+    frame = NS(address=646, dat=bytes([0, (1 << 4) | 0x80, 25, 1, 0, 0, 0, 0]), src=0)
+    can.observe(NS(can=(frame,), logMonoTime=self.now, valid=True))
+    self.assertIsNone(can.stock_setting)
 
   def test_status_without_chassis_speed(self):
     self.tick()
