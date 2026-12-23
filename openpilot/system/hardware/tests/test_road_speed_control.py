@@ -61,7 +61,7 @@ class TestRoadControl(unittest.TestCase):
     for _ in range(10):
       self.assertEqual(self.tick(100), (50, []))
     self.assertEqual(self.tick(100, 55), (80, [5]))
-    for _ in range(60):
+    for _ in range(70):
       self.assertEqual(self.tick(100, 55)[1], [])
     self.assertTrue(self.ctrl.sync_fault)
     self.assertEqual(self.ctrl.row["state"], "blocked")
