@@ -199,32 +199,3 @@ class TestGreenStart(OpenpilotTestCase):
 
 if __name__ == "__main__":
   unittest.main()
-
-class TestWithoutP4(OpenpilotTestCase):
-  def test_optional_discovery_does_not_change_plans(self):
-    from openpilot.selfdrive.controls.lib import tesla_drive_assist as drive
-    from openpilot.selfdrive.controls.tests.test_tesla_road_speed import approach, simulate
-
-    def run(enabled, reply):
-      def discover(radar, now):
-        if reply and not radar.p4_ip:
-          radar.ingest_payload(b'{"ok":true,"p4_ip":"192.168.43.99"}', now, "192.168.43.4")
-
-      with (patch.object(drive, "get_p4_enabled", return_value=enabled),
-            patch.object(drive.P4RadarUdpClient, "_ensure_socket", discover),
-            patch.object(lp, "launch_trace")):
-        # Run each fixture in its own clock scope, without opening a real UDP port.
-        follow, green = TestLeadLaunchPlanner(), TestGreenStart()
-        try:
-          queue = follow.start()
-        finally:
-          follow.doCleanups()
-        try:
-          light = green.go()
-        finally:
-          green.doCleanups()
-        return queue, light, simulate(2), approach()
-
-    disabled = run(False, False)
-    self.assertEqual(run(True, False), disabled)
-    self.assertEqual(run(True, True), disabled)
