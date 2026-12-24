@@ -109,6 +109,7 @@ def test_planner_allows_sla_positive_accel_above_previous_seed():
   planner.events_sp = object()
   planner.seed_fault_logged = False
   planner.source = None
+  planner.a_cruise = 0.0
 
   sm = {
     "carState": SimpleNamespace(vCruiseCluster=15.0, vEgo=10.0),
