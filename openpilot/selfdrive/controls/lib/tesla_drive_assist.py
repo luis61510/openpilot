@@ -3,11 +3,9 @@
 Includes:
 1. AutoPersonalityController: speed-based following personality with hysteresis
    (City <55 kph -> aggressive, Medium 60..85 kph -> standard, Highway >=90 kph -> relaxed)
-2. TeslaSpeedLimitAssist: smooth downward cruise cap using Tesla fused visual/map speedLimit
-   with configurable offset (0=off, 1=+0, 2=+5 kph, 3=+10%)
-3. CutinPreDecelController: early gentle pre-deceleration on sudden close cut-in leads
+2. CutinPreDecelController: early gentle pre-deceleration on sudden close cut-in leads
    (uses radarState.leadOne sudden appearance / dRel jump; never overrides MPC emergency braking)
-4. AutoLaneChangeSmoothController: speed-based lane-change smoothing
+3. AutoLaneChangeSmoothController: speed-based lane-change smoothing
    (City <65 kph -> crisp, Highway >=75 kph -> smooth; never switches mid-maneuver)
 """
 import json
@@ -40,12 +38,6 @@ PERS_CITY_EXIT_KPH = 58.0
 PERS_CITY_ENTER_KPH = 52.0
 PERS_HWY_ENTER_KPH = 105.0
 PERS_HWY_EXIT_KPH = 97.0
-
-# 2. Tesla Visual Speed Limit Assist (SLA)
-SLA_MIN_VALID_KPH = 30.0
-SLA_MAX_VALID_KPH = 130.0
-SLA_CHANGE_DEBOUNCE_S = 0.5
-SLA_DECEL_RAMP_MS2 = 1.2  # smooth downward ramp rate on v_cruise cap
 
 # 4. Cut-in Pre-Decel parameters
 CUTIN_MIN_V_EGO = 3.0       # m/s (~11 kph)
@@ -105,102 +97,6 @@ class AutoPersonalityController:
     if self._tier == 0 and self._follow_level >= 2:
       return LongitudinalPersonality.aggressive
     return LongitudinalPersonality.standard
-
-
-class TeslaSpeedLimitAssist:
-  """Smoothly caps v_cruise downward using Tesla fused visual/map speedLimit."""
-
-  def __init__(self):
-    self._mode = load_config().get("sla_mode", 0)  # 0=off, 1=+0, 2=+5, 3=+10%
-    self._cfg_cnt = 0
-    self._confirmed_lim_kph = 0.0
-    self._pending_lim_kph = 0.0
-    self._pending_timer = 0.0
-    self._v_cap = None  # ramped speed cap in m/s
-    self._prev_v_cruise = None
-    self._override_lim_kph = 0.0
-
-  def _refresh_config(self):
-    if self._cfg_cnt % 20 == 0:
-      self._mode = load_config().get("sla_mode", 0)
-    self._cfg_cnt += 1
-
-  def reset(self):
-    self._v_cap = None
-    self._confirmed_lim_kph = self._pending_lim_kph = 0.0
-    self._pending_timer = 0.0
-    self._prev_v_cruise = None
-    self._override_lim_kph = 0.0
-
-  @staticmethod
-  def apply_offset_kph(lim_kph: float, mode: int) -> float:
-    if mode == 1:
-      return lim_kph
-    if mode == 2:
-      return lim_kph + 5.0
-    if mode == 3:
-      return lim_kph * 1.10
-    return lim_kph
-
-  def sync_ceiling_kph(self, lim_ms: float) -> float:
-    if not self._mode:
-      return 130.
-    # A pending, missing or invalid sign must never authorize an upward tick.
-    if not SLA_MIN_VALID_KPH <= lim_ms * CV.MS_TO_KPH <= SLA_MAX_VALID_KPH or self._pending_lim_kph or not self._confirmed_lim_kph:
-      return 0.
-    return self.apply_offset_kph(self._confirmed_lim_kph, self._mode)
-
-  def update(self, v_ego: float, v_cruise: float, lim_ms: float, enabled: bool, gas_pressed: bool,
-             dt: float = DT_MDL, v_cruise_driver: float | None = None, *, automatic_setting=False) -> float:
-    self._refresh_config()
-    if self._mode == 0 or not enabled or gas_pressed:
-      self.reset()
-      return v_cruise
-
-    lim_kph = float(lim_ms) * CV.MS_TO_KPH
-    if not (SLA_MIN_VALID_KPH <= lim_kph <= SLA_MAX_VALID_KPH):
-      self._pending_timer = 0.0
-      self._pending_lim_kph = 0.0
-      # A missing sample cannot lift a previously established cap.
-      return min(v_cruise, self._v_cap) if self._v_cap is not None else v_cruise
-
-    # Use the raw driver set speed (before curve speed reduction) to detect manual scroll-up
-    # so exiting a curve and restoring cruise speed never falsely overrides the road speed limit.
-    driver_v_cruise = v_cruise if v_cruise_driver is None else v_cruise_driver
-    if not automatic_setting and self._prev_v_cruise is not None and driver_v_cruise > self._prev_v_cruise + 0.1:
-      self._override_lim_kph = self._confirmed_lim_kph
-    self._prev_v_cruise = driver_v_cruise
-
-    # Both increases and decreases must persist. Keep the current cap
-    # throughout a transient sign/map change, including a one-frame increase.
-    if self._confirmed_lim_kph <= 0.0 or abs(lim_kph - self._confirmed_lim_kph) < 1.0:
-      if self._confirmed_lim_kph <= 0.0:
-        self._confirmed_lim_kph = lim_kph
-      self._pending_lim_kph = self._pending_timer = 0.0
-    else:
-      if abs(lim_kph - self._pending_lim_kph) >= 1.0:
-        self._pending_lim_kph = lim_kph
-        self._pending_timer = 0.0
-      self._pending_timer += dt
-      if self._pending_timer >= SLA_CHANGE_DEBOUNCE_S - 1e-6:
-        self._confirmed_lim_kph = lim_kph
-        self._override_lim_kph = 0.0
-        self._pending_timer = 0.0
-
-    if self._override_lim_kph > 0.0 and abs(self._confirmed_lim_kph - self._override_lim_kph) < 1.0:
-      self._v_cap = v_cruise
-      return v_cruise
-
-    target_ms = self.apply_offset_kph(self._confirmed_lim_kph, self._mode) * CV.KPH_TO_MS
-    if target_ms >= v_cruise:
-      self._v_cap = v_cruise
-      return v_cruise
-
-    # Smooth downward ramp from current speed/cap toward target_ms
-    if self._v_cap is None:
-      self._v_cap = max(v_ego, target_ms)
-    self._v_cap = max(target_ms, self._v_cap - SLA_DECEL_RAMP_MS2 * dt)
-    return min(v_cruise, self._v_cap)
 
 
 # Dual-signal brief lead-dropout pre-coast + Tesla HW3 FCW assist
