@@ -8,8 +8,18 @@ import unittest
 import numpy as np
 from opendbc.car.interfaces import ACCEL_MIN, ACCEL_MAX
 
-from openpilot.selfdrive.controls.lib.longitudinal_planner import select_longitudinal_accel
+from openpilot.selfdrive.controls.lib.longitudinal_planner import select_longitudinal_accel, should_use_e2e_candidate
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalPlanSource
+
+
+class TestTeslaSlaE2EGate(unittest.TestCase):
+  def test_cem_cannot_enable_e2e_outside_experimental_mode(self):
+    self.assertFalse(should_use_e2e_candidate(False, True))
+    self.assertFalse(should_use_e2e_candidate(False, False))
+
+  def test_cem_can_suppress_e2e_inside_experimental_mode(self):
+    self.assertTrue(should_use_e2e_candidate(True, True))
+    self.assertFalse(should_use_e2e_candidate(True, False))
 
 
 class TestTeslaSlaAccelerationArbitration(unittest.TestCase):
