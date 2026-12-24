@@ -79,6 +79,11 @@ def select_longitudinal_accel(candidates):
   return min(candidates, key=lambda c: c[0])
 
 
+def should_use_e2e_candidate(experimental_mode: bool, cem_allows: bool) -> bool:
+  """CEM can suppress E2E, but it cannot activate E2E outside Experimental Mode."""
+  return bool(experimental_mode and cem_allows)
+
+
 def _is_same_target(lead_one, lead_two) -> bool:
   """Vision without a radar match reports the car ahead in both lead slots: the same place at the same speed is one
   car (all but 1 of 18348 slow frames with a near second target, drives 109-113). Two radar tracks are two objects."""
@@ -397,13 +402,18 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     if relax_active:
       output_a_target_mpc = a_relax
 
-    _use_e2e = self.tesla_cem.should_use_e2e(
-      v_ego=v_ego,
-      curve_offset=curve_offset,
-      tlssc_active=(self.tesla_tlssc.braking or self.tesla_tlssc.red_latched or launch_active),
-      lead_status=_lead_one.present,
-      d_rel=_lead_one.dRel,
-      v_rel=_lead_one.vRel,
+    # CEM may suppress the E2E candidate, but must not enable E2E outside Experimental Mode.
+    # This preserves OM's base is_e2e() gate while retaining 83066's highway/curve/lead conditions.
+    _use_e2e = should_use_e2e_candidate(
+      bool(sm['selfdriveState'].experimentalMode),
+      self.tesla_cem.should_use_e2e(
+        v_ego=v_ego,
+        curve_offset=curve_offset,
+        tlssc_active=(self.tesla_tlssc.braking or self.tesla_tlssc.red_latched or launch_active),
+        lead_status=_lead_one.present,
+        d_rel=_lead_one.dRel,
+        v_rel=_lead_one.vRel,
+      ),
     )
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),
