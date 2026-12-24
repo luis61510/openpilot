@@ -74,6 +74,11 @@ def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, gas_coas
   return target_accel
 
 
+def select_longitudinal_accel(candidates):
+  """Select the most conservative acceleration candidate without bypassing safety vetoes."""
+  return min(candidates, key=lambda c: c[0])
+
+
 def _is_same_target(lead_one, lead_two) -> bool:
   """Vision without a radar match reports the car ahead in both lead slots: the same place at the same speed is one
   car (all but 1 of 18348 slow frames with a near second target, drives 109-113). Two radar tracks are two objects."""
@@ -436,7 +441,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
         self.mpc.source = LongitudinalPlanSource.cruise
       self.output_should_stop = output_should_stop_mpc or _stop_hybrid
     else:
-      output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
+      output_a_target, self.mpc.source, _ = select_longitudinal_accel(candidates)
       self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
     if _corner_on or _center_aeb_on:
