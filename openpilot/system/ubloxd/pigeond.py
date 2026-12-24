@@ -10,7 +10,6 @@ from datetime import datetime, UTC
 
 from openpilot.cereal import log, messaging
 from openpilot.common.api import Api
-from openpilot.system.ubloxd.recovery import Recovery
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.common.params import Params
 from openpilot.common.serial import Serial
@@ -68,9 +67,7 @@ def get_assistnow_messages() -> list[bytes]:
   while len(dat) > 0:
     assert dat[:2] == b"\xB5\x62"
     msg_len = 6 + (dat[5] << 8 | dat[4]) + 2
-    # Skip MGA-INI messages; time from proxyserver is a stale cache
-    if dat[2:4] != b"\x13\x40":
-      msgs.append(dat[:msg_len])
+    msgs.append(dat[:msg_len])
     dat = dat[msg_len:]
   return msgs
 
@@ -127,33 +124,27 @@ class TTYPigeon:
         raise TimeoutError('No response from ublox')
       time.sleep(0.001)
 
-def send_time(pigeon: TTYPigeon, *, wait=True) -> None:
-  if not system_time_valid():
-    return
+  def reset_device(self) -> bool:
+    # deleting the backup does not always work on first try (mostly on second try)
+    for _ in range(5):
+      # device cold start
+      self.send(b"\xb5\x62\x06\x04\x04\x00\xff\xff\x00\x00\x0c\x5d")
+      time.sleep(1) # wait for cold start
+      init_baudrate(self)
 
-  cloudlog.warning("Sending current time to ublox")
+      # clear configuration
+      self.send_with_ack(b"\xb5\x62\x06\x09\x0d\x00\x1f\x1f\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x17\x71\xd7")
 
-  # UBX-MGA-INI-TIME_UTC
-  t_now = datetime.now(UTC).replace(tzinfo=None)
-  msg = add_ubx_checksum(b"\xB5\x62\x13\x40\x18\x00" + struct.pack("<BBBBHBBBBBxIHxxI",
-    0x10,
-    0x00,
-    0x00,
-    0x80,
-    t_now.year,
-    t_now.month,
-    t_now.day,
-    t_now.hour,
-    t_now.minute,
-    t_now.second,
-    t_now.microsecond * 1000,
-    30,
-    0
-  ))
-  if wait:
-    pigeon.send_with_ack(msg, ack=UBLOX_ASSIST_ACK)
-  else:
-    pigeon.send(msg)
+      # clear flash memory (almanac backup)
+      self.send_with_ack(b"\xB5\x62\x09\x14\x04\x00\x01\x00\x00\x00\x22\xf0")
+
+      # try restoring backup to verify it got deleted
+      self.send(b"\xB5\x62\x09\x14\x00\x00\x1D\x60")
+      # 1: failed to restore, 2: could restore, 3: no backup
+      status = self.wait_for_backup_restore_status()
+      if status == 1 or status == 3:
+        return True
+    return False
 
 def save_almanac(pigeon: TTYPigeon) -> None:
   # store almanac in flash
@@ -176,28 +167,6 @@ def init_baudrate(pigeon: TTYPigeon):
   pigeon.set_baud(460800)
 
 
-def send_position(pigeon: TTYPigeon) -> None:
-  if not (position := Params().get("LastGPSPosition")):
-    return
-
-  with log.Event.from_bytes(position) as evt:
-    gps = evt.gpsLocationExternal
-    age = datetime.now(UTC).timestamp() - gps.unixTimestampMillis / 1000
-    if not gps.hasFix or not 0 <= age <= 7 * 24 * 3600 or not 0 < gps.horizontalAccuracy <= 100:
-      return
-    cloudlog.warning("Sending last position to ublox")
-
-    # UBX-MGA-INI-POS_LLH
-    msg = add_ubx_checksum(b"\xB5\x62\x13\x40\x14\x00" + struct.pack("<BB2xiiiI",
-      0x01, 0x00,
-      round(gps.latitude * 1e7),
-      round(gps.longitude * 1e7),
-      round(gps.altitude * 100),
-      100_000 * 100,
-    ))
-  pigeon.send_with_ack(msg, ack=UBLOX_ASSIST_ACK)
-
-
 def init_pigeon(pigeon: TTYPigeon) -> bool:
   # try initializing a few times
   for _ in range(10):
@@ -216,7 +185,7 @@ def init_pigeon(pigeon: TTYPigeon) -> bool:
       pigeon.send_with_ack(b"\xB5\x62\x06\x08\x06\x00\x64\x00\x01\x00\x00\x00\x79\x10")
 
       # UBX-CFG-NAV5 (0x06 0x24)
-      pigeon.send_with_ack(b"\xB5\x62\x06\x24\x24\x00\x07\x00\x04\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x5C\xAB")
+      pigeon.send_with_ack(b"\xB5\x62\x06\x24\x24\x00\x05\x00\x04\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x5A\x63")
 
       # UBX-CFG-ODO (0x06 0x1E)
       pigeon.send_with_ack(b"\xB5\x62\x06\x1E\x14\x00\x00\x00\x00\x00\x01\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x3C\x37")
@@ -248,6 +217,29 @@ def init_pigeon(pigeon: TTYPigeon) -> bool:
       else:
         cloudlog.error(f"failed to restore almanac backup, status: {restore_status}")
 
+      # sending time to ublox
+      if system_time_valid():
+        t_now = datetime.now(UTC).replace(tzinfo=None)
+        cloudlog.warning("Sending current time to ublox")
+
+        # UBX-MGA-INI-TIME_UTC
+        msg = add_ubx_checksum(b"\xB5\x62\x13\x40\x18\x00" + struct.pack("<BBBBHBBBBBxIHxxI",
+          0x10,
+          0x00,
+          0x00,
+          0x80,
+          t_now.year,
+          t_now.month,
+          t_now.day,
+          t_now.hour,
+          t_now.minute,
+          t_now.second,
+          0,
+          30,
+          0
+        ))
+        pigeon.send_with_ack(msg, ack=UBLOX_ASSIST_ACK)
+
       cloudlog.warning("Pigeon GPS on!")
       break
     except TimeoutError:
@@ -267,7 +259,7 @@ def deinitialize_and_exit(pigeon: TTYPigeon | None):
   sys.exit(0)
 
 def init(pigeon: TTYPigeon) -> None:
-  # register exit handler
+  # Cleanly power down the receiver for both interactive and systemd stops.
   signal.signal(signal.SIGINT, lambda sig, frame: deinitialize_and_exit(pigeon))
   signal.signal(signal.SIGTERM, lambda sig, frame: deinitialize_and_exit(pigeon))
 
@@ -280,13 +272,6 @@ def init(pigeon: TTYPigeon) -> None:
   init_baudrate(pigeon)
   init_pigeon(pigeon)
 
-  if system_time_valid():
-    try:
-      send_time(pigeon)
-      send_position(pigeon)
-    except Exception:
-      cloudlog.exception("failed to send time and position to ublox")
-
 def run_receiving(duration: int = 0):
   pm = messaging.PubMaster(['ubloxRaw'])
 
@@ -295,9 +280,6 @@ def run_receiving(duration: int = 0):
 
   start_time = time.monotonic()
   last_almanac_save = time.monotonic()
-  recovery = Recovery(start_time)
-  fixes = messaging.sub_sock("gpsLocationExternal", conflate=True)
-  check_at = start_time
   assist_attempted = False
   assist_messages = None
 
@@ -320,35 +302,18 @@ def run_receiving(duration: int = 0):
       try:
         for msg in assist_messages:
           pigeon.send_with_ack(msg, ack=UBLOX_ASSIST_ACK)
-        send_time(pigeon)
         cloudlog.warning("AssistNow messages sent")
       except Exception:
         cloudlog.warning("failed to send AssistNow messages")
 
     dat = pigeon.receive()
-    now = time.monotonic()
-    fix = None
-    if now >= check_at:
-      check_at = now + 1.
-      event = messaging.recv_one_or_none(fixes)
-      if event is not None and event.valid and 0 <= now - event.logMonoTime * 1e-9 < 2:
-        fix = event.gpsLocationExternal.hasFix
-    # UART chunks need not start on a frame boundary. A leading zero alone
-    # cannot distinguish a partial UBX frame from a stalled receiver.
-    action = recovery.update(now, bool(dat and dat.count(0) != len(dat)), fix)
-    if action == "reinit":
-      cloudlog.warning("No usable u-blox serial data for 5 seconds, retrying receiver initialization")
-      init(pigeon)
-      assist_attempted = False
-      recovery.last_data = last_almanac_save = time.monotonic()
-      continue
-    if action == "assist":
-      cloudlog.warning("u-blox still searching for a fix, refreshing UTC without a receiver reset")
-      try:
-        send_time(pigeon, wait=False)
-      except Exception:
-        cloudlog.exception("Failed to refresh GNSS time")
     if len(dat) > 0:
+      if dat[0] == 0x00:
+        cloudlog.warning("received invalid data from ublox, re-initing!")
+        init(pigeon)
+        assist_attempted = False
+        continue
+
       # send out to socket
       msg = messaging.new_message('ubloxRaw', len(dat), valid=True)
       msg.ubloxRaw = dat[:]
