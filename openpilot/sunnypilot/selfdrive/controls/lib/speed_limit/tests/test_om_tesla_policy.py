@@ -6,6 +6,8 @@ from types import SimpleNamespace
 from openpilot.cereal import custom
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import resolve_pcm_long_required_max
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import pcm_machine_owns_sla
+from opendbc.car import structs
 
 
 AssistState = custom.LongitudinalPlanSP.SpeedLimit.AssistState
@@ -61,3 +63,10 @@ def test_pcm_driver_cruise_change_exits_and_stays_inactive():
   sla.prev_v_cruise_cluster_conv = sla.v_cruise_cluster_conv
   sla.update_state_machine_pcm_op_long()
   assert sla.state == AssistState.inactive
+
+def test_tesla_pcm_assist_ownership_does_not_depend_on_wheel_capability():
+  CP = structs.CarParams.new_message()
+  CP.brand = "tesla"
+  CP.openpilotLongitudinalControl = True
+  CP.pcmCruise = True
+  assert pcm_machine_owns_sla(CP, icbm_active=False)
