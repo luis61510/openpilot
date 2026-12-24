@@ -78,7 +78,7 @@ def test_planner_allows_sla_positive_accel_above_previous_seed():
   from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 
   sla = SimpleNamespace(
-    output_v_target=20.0,
+    output_v_target=12.0,
     output_a_target=0.4,
     is_enabled=True,
     update=lambda *args, **kwargs: None,
