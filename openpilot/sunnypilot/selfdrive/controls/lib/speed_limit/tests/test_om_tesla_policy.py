@@ -70,3 +70,53 @@ def test_tesla_pcm_assist_ownership_does_not_depend_on_wheel_capability():
   CP.openpilotLongitudinalControl = True
   CP.pcmCruise = True
   assert pcm_machine_owns_sla(CP, icbm_active=False)
+
+def test_planner_allows_sla_positive_accel_above_previous_seed():
+  """OM behavior: a positive SLA accel target must not be clamped to the previous zero seed."""
+  from unittest.mock import patch
+
+  from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
+
+  sla = SimpleNamespace(
+    output_v_target=20.0,
+    output_a_target=0.4,
+    is_enabled=True,
+    update=lambda *args, **kwargs: None,
+  )
+  mirror = SimpleNamespace(session=None)
+  resolver = SimpleNamespace(
+    speed_limit_valid=True,
+    speed_limit_last_valid=False,
+    speed_limit=18.0,
+    speed_limit_final_last=18.0,
+    distance=100.0,
+    source=None,
+    update=lambda *args, **kwargs: None,
+  )
+  scc = SimpleNamespace(
+    update=lambda *args, **kwargs: None,
+    vision=SimpleNamespace(output_v_target=100.0, output_a_target=0.0),
+    map=SimpleNamespace(output_v_target=100.0, output_a_target=0.0),
+  )
+  planner = object.__new__(LongitudinalPlannerSP)
+  planner.CP = SimpleNamespace(openpilotLongitudinalControl=True)
+  planner.CP_SP = SimpleNamespace(pcmCruiseSpeed=True)
+  planner.sla_machine = sla
+  planner.sla_mirror = mirror
+  planner.sla = sla
+  planner.scc = scc
+  planner.resolver = resolver
+  planner.events_sp = object()
+  planner.seed_fault_logged = False
+  planner.source = None
+
+  sm = {
+    "carState": SimpleNamespace(vCruiseCluster=15.0, vEgo=10.0),
+    "carControl": SimpleNamespace(enabled=True, cruiseControl=SimpleNamespace(override=False)),
+    "carStateSP": SimpleNamespace(zoompilot=SimpleNamespace(cruiseSession=object())),
+  }
+
+  with patch("openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner.icbm_active", return_value=False):
+    _, a_target = planner.update_targets(sm, v_ego=10.0, a_ego=0.0, v_cruise=15.0)
+
+  assert a_target == 0.4
