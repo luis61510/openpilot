@@ -22,7 +22,6 @@ from openpilot.selfdrive.controls.lib.tesla_drive_assist import (
   LeadPullawayLaunchController,
   launch_inputs_valid,
   model_drives_off,
-  TeslaSpeedLimitAssist,
 )
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource
@@ -48,8 +47,7 @@ AGGRESSIVE_ACCEL_BOOST = 0.25  # m/s^2
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 
 
-def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, gas_coast=False, coast_profile=None,
-                     *, ahead_m=0., road_cap=0., continuing_preview=False):
+def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, gas_coast=False, coast_profile=None):
   j_cruise = np.interp(v_ego, J_CRUISE_BP, J_CRUISE_VALS)
   if gas_coast and v_ego > v_cruise:
     a_coast_min = coast_profile["a_min"] if coast_profile else A_GAS_COAST_MIN
@@ -70,23 +68,6 @@ def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, gas_coas
   # commaai/openpilot #39589: direct predicted-speed error instead of laggy tau=1.0 filter
   target_accel = v_cruise - v_ego
   a_min_eff = float(np.interp(v_ego - v_cruise, [0.5, 4.0], [A_CRUISE_MIN, -1.1])) if v_ego > v_cruise + 0.5 else A_CRUISE_MIN
-  # Only a confirmed, fresh motorway preview may demand more than normal cruise braking.
-  # Reserve 0.5 s actuator lag, half the jerk ramp and a taper near the limit.
-  # Use the posted limit, never a lower curve/lead target, for the distance calculation.
-  if 0. < ahead_m < 10000. and 0. < road_cap < v_ego and v_cruise <= road_cap and v_ego > 20.:
-    # Allow extra distance for returning to the default deceleration below ~22 m/s.
-    reserve = v_ego * (0.5 + max(0., 1.5 + a_cruise_prev) / (2. * j_cruise))
-    reserve += road_cap * 1.5 + max(0., 22. - road_cap) * 3.
-    required = (v_ego**2 - road_cap**2) / (2. * max(1., ahead_m - reserve))
-    # Fade back to the normal law at city speeds and for small speed differences.
-    weight = min(1., (v_ego - 20.) / 5., max(0., v_ego - road_cap - 5.) / 5.)
-    a_min_eff -= weight * max(0., min(1.6, required) + a_min_eff)
-  # Preserve only braking already established on the same motorway approach.
-  # Do not initiate stronger city braking or inherit a lead/MPC brake request.
-  if (continuing_preview and 0. < ahead_m < 10000. and 0. < road_cap < v_ego - 1.
-      and v_cruise <= road_cap and 10. < v_ego < 25. and a_cruise_prev < -1.1):
-    needed = (v_ego**2 - road_cap**2) / (2. * max(1., ahead_m - 1.5 * road_cap))
-    a_min_eff = min(a_min_eff, -min(-a_cruise_prev, 1.6, needed))
   target_accel = np.clip(target_accel, a_min_eff, ACCEL_MAX)
   target_accel = float(np.clip(target_accel, min(a_cruise_prev, a_target_prev) - j_cruise * dt, a_cruise_prev + j_cruise * dt))
 
@@ -123,9 +104,6 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.curve_speed = CurveSpeed(dt)
     self.tesla_tlssc = TeslaTlsscController(is_tesla=(CP.brand == "tesla"), dt=dt)
     self.auto_personality = AutoPersonalityController()
-    self.road_cap = 0.0
-    self.motorway_preview = None
-    self.tesla_sla = TeslaSpeedLimitAssist()
     self.cutin_pre_decel = CutinPreDecelController()
     self.tesla_cem = ConditionalExperimentalController()
     self.hybrid_lat_only = HybridLatOnlyController()
@@ -179,46 +157,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     # Get new v_cruise and a_target from Smart Cruise Control and Speed Limit Assist
     prev_output_a_target = self.output_a_target  # the cruise law's lower bound, before update_targets reseeds it
-    v_cruise_driver = v_cruise
     v_cruise, self.output_a_target = LongitudinalPlannerSP.update_targets(self, sm, self.v_desired_filter.x, self.output_a_target, v_cruise)
-    try:
-      sla_ts = sm.logMonoTime['carStateSP']
-      fresh = sm.all_checks(['carStateSP']) and 0 < sla_ts <= time.monotonic_ns() <= sla_ts + 150_000_000
-      _sla_lim_ms = float(sm['carStateSP'].speedLimit) if fresh else 0.0
-    except KeyError:
-      fresh = False
-      _sla_lim_ms = 0.0
-    legacy_target = self.tesla_sla.update(
-      v_ego, v_cruise, _sla_lim_ms,
-      not long_control_off and not sm['controlsState'].forceDecel,
-      sm['carState'].gasPressed, self.dt, v_cruise_driver=v_cruise_driver,
-      automatic_setting=fresh and getattr(sm["carStateSP"], "roadSpeedSyncActive", False),
-    )
-
-    v_cruise = legacy_target
-    self.road_effective_target = None
-    self.road_speed_ceiling_kph = 0.
-    ahead_m = 0.
-    # Never lift a lower SCC/SLA or driver target. Hold the last cap across a stale SP packet.
-    if self.CP.brand == "tesla" and self.CP.openpilotLongitudinalControl:
-      if long_control_off:
-        self.road_cap = 0.0
-      elif fresh:
-        cap = getattr(sm["carStateSP"], "roadSpeedCapKph", 0.)
-        if cap == 0 or 5 <= cap <= 150:
-          self.road_cap = cap * CV.KPH_TO_MS
-          ahead_m = getattr(sm["carStateSP"], "roadSpeedAheadDistance", 0.)
-      if self.road_cap > 0:
-        # One final ceiling for the cruise law and published plan. Independent
-        # limits can tighten it, but must never authorize raising the setpoint.
-        v_cruise = min(legacy_target, v_cruise_driver, self.road_cap)
-        self.road_effective_target = v_cruise
-        if fresh and not sm["controlsState"].forceDecel and not sm["carState"].gasPressed:
-          ceilings = (self.tesla_sla.sync_ceiling_kph(_sla_lim_ms), self.sla.output_v_target * CV.MS_TO_KPH,
-                      self.scc.vision.output_v_target * CV.MS_TO_KPH, self.scc.map.output_v_target * CV.MS_TO_KPH)
-          if all(0. < v < 10000. for v in ceilings):
-            self.road_speed_ceiling_kph = min(130., *ceilings)
-
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
@@ -283,21 +222,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     # While the pedal overrides, the plan already shows the coast that follows: the controls use it until the first plan after the lift
     coast_next = (self.gas_pressed_while_engaged and self.a_cruise < 0.0 and v_ego > v_cruise + 0.3
                   and self.source == LongitudinalPlanSourceSP.cruise)
-    previous_preview = self.motorway_preview
-    self.motorway_preview = None
-    continuous = False
-    if (engaged and not reset_state and not sm["carState"].gasPressed and not self.gas_coast_active and not coast_next
-        and self.source == LongitudinalPlanSourceSP.cruise
-        and 0. < ahead_m < 10000. and self.road_cap > 0. and v_ego > self.road_cap + 1.):
-      # Reject stale, changed or discontinuous previews. Map updates are 1 Hz.
-      continuous = (previous_preview is not None and self.road_cap == previous_preview[0]
-                    and 0. < (sla_ts - previous_preview[2]) * 1e-9 <= .15
-                    and -5. <= previous_preview[1] - ahead_m <= v_ego * .15 + 5.)
-      if continuous or (v_ego >= 25. and v_ego - self.road_cap >= 10.):
-        self.motorway_preview = (self.road_cap, ahead_m, sla_ts)
     self.a_cruise = get_cruise_accel(v_cruise, self.v_desired_filter.x, self.a_cruise, prev_output_a_target, self.dt,
-                                     gas_coast=self.gas_coast_active or coast_next, coast_profile=self.coast_profile,
-                                     ahead_m=ahead_m, road_cap=self.road_cap, continuing_preview=continuous)
+                                     gas_coast=self.gas_coast_active or coast_next, coast_profile=self.coast_profile)
     self.a_cruise = LongitudinalPlannerSP.update_cruise_accel(self, self.a_cruise)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 

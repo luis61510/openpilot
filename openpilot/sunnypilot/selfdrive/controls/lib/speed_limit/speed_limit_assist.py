@@ -4,6 +4,7 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import math
 import time
 
 from openpilot.cereal import custom
@@ -15,7 +16,7 @@ from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import pcm_confirmation_step, CONFIRM_SPEED_THRESHOLD
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import CONFIRM_SPEED_THRESHOLD, resolve_pcm_long_required_max
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import compare_cluster_target, set_speed_limit_assist_availability
 
@@ -104,6 +105,30 @@ class SpeedLimitAssist:
       SpeedLimitAssistState.active: self.get_active_state_target_acceleration,
     }
 
+  def reset(self) -> None:
+    """Reset the planner-owned session when the card-side ICBM owner changes."""
+    self.long_engaged_timer = 0
+    self.pre_active_timer = 0
+    self.long_enabled = False
+    self.long_enabled_prev = False
+    self.is_enabled = False
+    self.is_active = False
+    self.output_v_target = V_CRUISE_UNSET
+    self.output_a_target = 0.
+    self.v_ego = self.a_ego = self.v_offset = 0.
+    self.target_set_speed_conv = self.prev_target_set_speed_conv = 0
+    self.v_cruise_cluster = self.v_cruise_cluster_prev = 0.
+    self.v_cruise_cluster_conv = self.prev_v_cruise_cluster_conv = 0
+    self._has_speed_limit = False
+    self._speed_limit = self._speed_limit_final_last = 0.
+    self.speed_limit_prev = 0.
+    self.speed_limit_final_last_conv = self.prev_speed_limit_final_last_conv = 0
+    self._distance = 0.
+    self.state = SpeedLimitAssistState.disabled
+    self._state_prev = SpeedLimitAssistState.disabled
+    self._plus_hold = self._minus_hold = 0.
+    self._release_toggle_prev = 0
+
   @property
   def speed_limit_changed(self) -> bool:
     return self._has_speed_limit and bool(self._speed_limit != self.speed_limit_prev)
@@ -173,6 +198,13 @@ class SpeedLimitAssist:
       self._minus_hold = 0.
     return False
 
+  def _resolve_pcm_long_required_max(self) -> float:
+    speed_conv = CV.MS_TO_KPH if self.is_metric else CV.MS_TO_MPH
+    limit_floor_conv = math.floor(self._speed_limit_final_last * speed_conv)
+    return resolve_pcm_long_required_max(
+      self.is_metric, limit_floor_conv, self._has_speed_limit, brand=self.CP.brand,
+    )
+
   def update_calculations(self, v_cruise_cluster: float) -> None:
     speed_conv = CV.MS_TO_KPH if self.is_metric else CV.MS_TO_MPH
     self.v_cruise_cluster = v_cruise_cluster
@@ -183,8 +215,10 @@ class SpeedLimitAssist:
     self.speed_limit_final_last_conv = round(self._speed_limit_final_last * speed_conv)
     self.v_cruise_cluster_conv = round(self.v_cruise_cluster * speed_conv)
 
-    self.target_set_speed_conv = (pcm_confirmation_step(self.is_metric, self.speed_limit_final_last_conv, self._has_speed_limit, self.CP.brand)
-                                  if self.pcm_op_long else self.speed_limit_final_last_conv)
+    pcm_long_required_max = self._resolve_pcm_long_required_max()
+    pcm_long_required_max_set_speed_conv = round(pcm_long_required_max * speed_conv)
+
+    self.target_set_speed_conv = pcm_long_required_max_set_speed_conv if self.pcm_op_long else self.speed_limit_final_last_conv
 
   @property
   def apply_confirm_speed_threshold(self) -> bool:

@@ -27,7 +27,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.zoompilot 
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.assist_mirror import SpeedLimitAssistMirror
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import pcm_machine_owns_sla
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.icbm_latch import icbm_active
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist_zp import SpeedLimitAssistZP
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.models.helpers import get_active_bundle
@@ -57,7 +57,7 @@ class LongitudinalPlannerSP:
     # else it runs in card (the cruise arbiter, next to the buttons and the setpoint) and
     # gets mirrored (speed_limit.helpers.pcm_machine_owns_sla). On Mazda alpha long the owner
     # follows card's ICBM decision, which only moves between engagements.
-    self.sla_machine = SpeedLimitAssistZP(CP, CP_SP) if pcm_machine_owns_sla(CP, icbm_active=False) else None
+    self.sla_machine = SpeedLimitAssist(CP, CP_SP) if pcm_machine_owns_sla(CP, icbm_active=False) else None
     self.sla_mirror = SpeedLimitAssistMirror(CP, CP_SP)
     self.sla = self._sla_owner(not CP_SP.pcmCruiseSpeed)
     self.generation = int(model_bundle.generation) if (model_bundle := get_active_bundle()) else None
@@ -66,7 +66,6 @@ class LongitudinalPlannerSP:
 
     self.output_v_target = 0.
     self.output_a_target = 0.
-    self.road_effective_target = None
     self.road_speed_ceiling_kph = 0.
     self.seed_fault_logged = False
     self.a_cruise = 0.
@@ -104,6 +103,11 @@ class LongitudinalPlannerSP:
     has_speed_limit = self.resolver.speed_limit_valid or self.resolver.speed_limit_last_valid
     self.sla.update(long_enabled, long_override, v_ego, a_ego, v_cruise_cluster, self.resolver.speed_limit,
                     self.resolver.speed_limit_final_last, has_speed_limit, self.resolver.distance, self.events_sp)
+
+    # Diagnostic only; the selected planner target below remains authoritative.
+    sla_target = float(self.sla.output_v_target)
+    self.road_speed_ceiling_kph = (sla_target * CV.MS_TO_KPH
+                                   if self.sla.is_enabled and math.isfinite(sla_target) and 0. < sla_target < 255. else 0.)
 
     targets = {
       LongitudinalPlanSource.cruise: (v_cruise, a_ego),
@@ -188,7 +192,7 @@ class LongitudinalPlannerSP:
 
     longitudinalPlanSP = plan_sp_send.longitudinalPlanSP
     longitudinalPlanSP.longitudinalPlanSource = self.source
-    longitudinalPlanSP.vTarget = float(self.output_v_target if self.road_effective_target is None else self.road_effective_target)
+    longitudinalPlanSP.vTarget = float(self.output_v_target)
     longitudinalPlanSP.roadSpeedCeilingKph = self.road_speed_ceiling_kph
     longitudinalPlanSP.aTarget = float(self.output_a_target)
     longitudinalPlanSP.events = self.events_sp.to_msg()
