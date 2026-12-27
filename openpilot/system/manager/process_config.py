@@ -5,6 +5,7 @@ import platform
 from opendbc.car.structs import car
 from openpilot.cereal import custom
 from openpilot.common.params import Params
+from openpilot.sunnypilot.c4_companion.maintenance import gps_requested
 from openpilot.common.hardware import PC, COMMA_HARDWARE
 from openpilot.system.hardware.road_speed_control import TeslaLogRoute, shadow_enabled
 from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess
@@ -57,10 +58,10 @@ def gps_standalone_active() -> bool:
 def ublox(started: bool, params: Params, CP: car.CarParams) -> bool:
   use_ublox = ublox_available()
   standalone_active = gps_standalone_active()
-  # Preserve availability bookkeeping only when OP itself owns the receiver.
+  # Do not let OP claim or reconfigure the receiver while the standalone GPS bridge owns it.
   if not standalone_active and use_ublox != params.get_bool("UbloxAvailable"):
     params.put_bool("UbloxAvailable", use_ublox, block=True)
-  return started and use_ublox and not standalone_active
+  return use_ublox and not standalone_active and (started or (params.get_bool("IsOffroad") and gps_requested()))
 
 def joystick(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("JoystickDebugMode")
