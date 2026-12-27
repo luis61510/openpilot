@@ -223,6 +223,21 @@ class HudRenderer(Widget):
     x = int(rect.x + 22)
     y = int(rect.y + (rect.height - total_height) / 2)
 
+    # Show the active road speed limit immediately above the Chestnut telemetry.
+    if (sm.alive["longitudinalPlanSP"] and sm.valid["longitudinalPlanSP"] and
+        sm.seen["longitudinalPlanSP"]):
+      resolver = sm["longitudinalPlanSP"].speedLimit.resolver
+      if resolver.speedLimitValid or resolver.speedLimitLastValid:
+        speed_conv = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
+        limit_value = round(resolver.speedLimitLast * speed_conv)
+        limit_unit = tr("km/h") if ui_state.is_metric else tr("mph")
+        limit_text = f"{tr('MAX')} {limit_value} {limit_unit}"
+        limit_pos = rl.Vector2(x, y - 29)
+        limit_color = rl.Color(120, 210, 255, 245)
+        rl.draw_text_ex(self._font_semi_bold, limit_text, rl.Vector2(limit_pos.x + 2, limit_pos.y + 2), 20, 0,
+                        rl.Color(0, 0, 0, 190))
+        rl.draw_text_ex(self._font_semi_bold, limit_text, limit_pos, 20, 0, limit_color)
+
     for i, (label, alert) in enumerate(metrics):
       color = rl.Color(255, 70, 70, 255) if alert else rl.Color(255, 255, 255, 235)
       pos = rl.Vector2(x, y + i * line_height)
