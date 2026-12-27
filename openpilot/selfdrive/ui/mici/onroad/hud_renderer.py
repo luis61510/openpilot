@@ -217,9 +217,12 @@ class HudRenderer(Widget):
       (f"{gpu.gpuUsagePercent:d}%", gpu.gpuUsagePercent > 70),
       (f"{gpu.fanSpeedRpm:d}", gpu.fanSpeedRpm > 1500),
     )
-    font_size = 23
-    line_height = 34
-    total_height = len(metrics) * line_height
+    normal_font_size = 23
+    alert_font_size = normal_font_size * 2
+    normal_line_height = 34
+    alert_line_height = normal_line_height * 2
+    line_heights = [alert_line_height if alert else normal_line_height for _, alert in metrics]
+    total_height = sum(line_heights)
     x = int(rect.x + 22)
     y = int(rect.y + (rect.height - total_height) / 2)
 
@@ -237,12 +240,15 @@ class HudRenderer(Widget):
                         rl.Color(0, 0, 0, 190))
         rl.draw_text_ex(self._font_semi_bold, limit_text, limit_pos, 20, 0, limit_color)
 
-    for i, (label, alert) in enumerate(metrics):
+    current_y = y
+    for (label, alert), row_height in zip(metrics, line_heights):
+      font_size = alert_font_size if alert else normal_font_size
       color = rl.Color(255, 70, 70, 255) if alert else rl.Color(255, 255, 255, 235)
-      pos = rl.Vector2(x, y + i * line_height)
+      pos = rl.Vector2(x, current_y)
       rl.draw_text_ex(self._font_semi_bold, label, rl.Vector2(pos.x + 2, pos.y + 2), font_size, 0,
                       rl.Color(0, 0, 0, 190))
       rl.draw_text_ex(self._font_semi_bold, label, pos, font_size, 0, color)
+      current_y += row_height
 
     icon = self._txt_chestnut_green if ui_state.chestnut_state == ChestnutState.ACTIVE else self._txt_chestnut
     icon_pos = rl.Vector2(x + 2, y + total_height + 8)
