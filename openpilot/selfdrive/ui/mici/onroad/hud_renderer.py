@@ -230,8 +230,7 @@ class HudRenderer(Widget):
       if resolver.speedLimitValid or resolver.speedLimitLastValid:
         speed_conv = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
         limit_value = round(resolver.speedLimitLast * speed_conv)
-        limit_unit = tr("km/h") if ui_state.is_metric else tr("mph")
-        limit_text = f"{tr('MAX')} {limit_value} {limit_unit}"
+        limit_text = f"{limit_value}"
         limit_pos = rl.Vector2(x, y - 29)
         limit_color = rl.Color(120, 210, 255, 245)
         rl.draw_text_ex(self._font_semi_bold, limit_text, rl.Vector2(limit_pos.x + 2, limit_pos.y + 2), 20, 0,
