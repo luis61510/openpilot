@@ -559,6 +559,8 @@ def sample(sm, gps, now, can, policy, cfg, *, live=None, sync_pending=False):
   if wheel:
     policy.last_feedback, policy.feedback_ns = wheel, now
   row["wheel_status"] = policy.last_feedback if recent(now, policy.feedback_ns, 2.) else None
+  row["wheel_ns"] = can.tick_ns if recent(now, can.tick_ns, 1.5) else 0
+  row["wheel_direction"] = can.direction if row["wheel_ns"] else 0
   row.update(raw_distance=round(sm["liveMapDataSP"].speedLimitAheadDistance, 1) if ahead else None,
              map_status=snapshot.status, preview_confirmed=snapshot.confirmed,
              map_age_ms=round((now - sm.logMonoTime["liveMapDataSP"]) / 1e6) if recent(now, sm.logMonoTime["liveMapDataSP"], 60.) else None,
