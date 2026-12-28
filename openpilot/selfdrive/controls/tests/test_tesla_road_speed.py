@@ -46,7 +46,7 @@ def simulate(mode, model_a=1.5, driver=80, legacy=False, veto=None, manual_test=
     if i % 2 == 0:
       source.cs.vEgo = v
       if manual_test:
-        setting = min(driver, 55 + i // 2 * 5)
+        setting = driver
         cs.vCruise = cs.vCruiseCluster = setting
         if automatic_sync:
           # Isolate the planner integration: upstream policy already confirmed
