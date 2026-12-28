@@ -1,4 +1,5 @@
 import math
+import time
 import numpy as np
 import raylib_nb as rl
 from dataclasses import dataclass
@@ -12,6 +13,7 @@ from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.system.hardware import road_speed_control as road
 
 
 # Constants
@@ -115,6 +117,13 @@ class HudRenderer(Widget):
     self._set_speed_alpha = 0.0
     self._chestnut_alpha_filter = FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps)
 
+    self._wheel_notice_poll = 0.0
+    self._wheel_notice_ns = 0
+    self._wheel_notice_direction = 0
+    self._wheel_notice_status = ""
+    self._wheel_notice_set_kph = None
+    self._wheel_notice_until = 0.0
+
   def set_wheel_critical_icon(self, critical: bool):
     """Set the wheel icon to critical or normal state."""
     self._show_wheel_critical = critical
@@ -132,6 +141,7 @@ class HudRenderer(Widget):
 
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
+    self._update_wheel_notice()
     sm = ui_state.sm
     if not ui_state.received_since_started("carState"):
       self.is_cruise_set = False
@@ -171,6 +181,69 @@ class HudRenderer(Widget):
 
     self._draw_model_source(rect)
     self._draw_chestnut_telemetry(rect)
+    self._draw_wheel_notice(rect)
+
+  def _update_wheel_notice(self) -> None:
+    """Poll the shared road-speed snapshot and retain each physical wheel step briefly."""
+    now = rl.get_time()
+    if now < self._wheel_notice_poll:
+      return
+    self._wheel_notice_poll = now + 0.08
+    data = road.status(time.monotonic_ns())
+    stamp = data.get("wheel_ns")
+    direction = data.get("wheel_direction")
+    if type(stamp) is int and stamp > self._wheel_notice_ns and direction in (-1, 1):
+      self._wheel_notice_ns = stamp
+      self._wheel_notice_direction = direction
+      self._wheel_notice_status = data.get("wheel_status") or "wheel"
+      self._wheel_notice_set_kph = data.get("set_kph")
+      self._wheel_notice_until = now + 1.8
+    elif type(stamp) is int and stamp == self._wheel_notice_ns and self._wheel_notice_until > now:
+      status = data.get("wheel_status")
+      if status:
+        self._wheel_notice_status = status
+      value = data.get("set_kph")
+      if type(value) in (int, float):
+        self._wheel_notice_set_kph = value
+
+  def _draw_wheel_notice(self, rect: rl.Rectangle) -> None:
+    """Show +1/-1 immediately, then distinguish receipt from confirmed cluster feedback."""
+    now = rl.get_time()
+    if now >= self._wheel_notice_until or self._wheel_notice_direction not in (-1, 1):
+      return
+
+    sm = ui_state.sm
+    total_height = 136
+    if (sm.alive["chestnutGpuState"] and sm.valid["chestnutGpuState"] and sm.seen["chestnutGpuState"]):
+      gpu = sm["chestnutGpuState"]
+      if gpu.tempC > 0:
+        alerts = (gpu.tempC > 75, gpu.memoryTempC > 87, gpu.gpuUsagePercent > 70, gpu.fanSpeedRpm > 1500)
+        total_height = sum(68 if alert else 34 for alert in alerts)
+
+    x = int(rect.x + 16)
+    y = int(rect.y + (rect.height - total_height) / 2 - 112)
+    width, height = 224, 56
+    direction_text = "+1 km/h" if self._wheel_notice_direction > 0 else "−1 km/h"
+    if type(self._wheel_notice_set_kph) in (int, float):
+      direction_text += f"  {round(self._wheel_notice_set_kph)}"
+    status_labels = {
+      "wheel": "收到信号 · 等待仪表确认",
+      "unconfirmed": "等待仪表确认",
+      "matched": "已同步",
+      "opposite": "仪表反馈方向不符",
+      "resume": "已恢复自动调速",
+    }
+    status_text = status_labels.get(self._wheel_notice_status, "等待仪表确认")
+    color = (rl.Color(70, 230, 120, 255) if self._wheel_notice_status in ("matched", "resume")
+             else rl.Color(255, 170, 60, 255) if self._wheel_notice_direction < 0
+             else rl.Color(90, 200, 255, 255))
+    if self._wheel_notice_status == "opposite":
+      color = rl.Color(255, 75, 75, 255)
+
+    rl.draw_rectangle(x, y, width, height, rl.Color(0, 0, 0, 190))
+    rl.draw_text_ex(self._font_semi_bold, direction_text, rl.Vector2(x + 10, y + 4), 24, 0, color)
+    rl.draw_text_ex(self._font_medium, status_text, rl.Vector2(x + 10, y + 32), 15, 0,
+                    rl.Color(255, 255, 255, 235))
 
   def render_steering_wheel(self, rect: rl.Rectangle) -> None:
     """Draw the steering wheel centered at the bottom of rect, after render() has updated state."""
