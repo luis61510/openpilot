@@ -5,10 +5,10 @@ from openpilot.selfdrive.controls.tests.test_tesla_lead_launch_planner import Su
 from openpilot.system.hardware.tests import test_road_speed_control as inputs
 
 
-def simulate(mode, model_a=1.5, driver=80, legacy=False, veto=None, manual_test=False, road_limit=40):
+def simulate(mode, model_a=1.5, driver=80, legacy=False, veto=None, manual_test=False, road_limit=40, automatic_sync=False):
   source = inputs.TestRoadControl()
   source.setUp()
-  source.cfg.update(sync=False, mode=mode)
+  source.cfg.update(sync=automatic_sync, mode=mode)
   if manual_test:
     source.cfg.update(source=3, offset=10, maximum=130)
     planner_caps = []
@@ -89,6 +89,12 @@ def test_manual_40_plus_10_without_p4():
 def test_manual_50_plus_10_raises_planner_ceiling_to_60_without_p4():
   simulate(2, driver=90, manual_test=True, road_limit=50)
 
+
+
+def test_auto_sync_raises_planner_goal_above_lagging_driver_setting():
+  # A confirmed 50+10 target should be used as the planner goal while
+  # Tesla wheel synchronization is active, even if stock vCruise still reads 40.
+  simulate(2, driver=40, manual_test=True, road_limit=50, automatic_sync=True)
 
 def test_down_and_up():
   trace = simulate(2)
