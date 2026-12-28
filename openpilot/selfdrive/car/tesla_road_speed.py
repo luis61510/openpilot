@@ -128,10 +128,10 @@ class RoadSpeed:
     self.automatic_setting = False
     if self.pending:
       sent, before, direction = self.pending
-      # The echoed 3C2 pulse belongs to our pending command. Consume it so the
-      # policy does not mistake its own scroll for a physical driver override.
-      if self.can.tick_ns >= sent:
-        self.policy.wheel_seen = max(self.policy.wheel_seen, self.can.tick_ns)
+      # Only consume a wheel pulse as our own command acknowledgement after
+      # the full stock/cluster/cruise feedback agrees with the requested step.
+      # An opposite-direction pulse during a pending command is a real driver
+      # input and must remain visible to the manual-override policy.
       if not active or not self.panda_ready or not self.can.metric or not road.recent(now, sent, 1.2):
         self.feedback_status = "timeout" if not road.recent(now, sent, 1.2) else "interrupted"
         self.sync_fault = True
@@ -149,6 +149,8 @@ class RoadSpeed:
           self.feedback_status = "mismatch"
           self.pending = None
         elif setting == expected and stock == expected and abs(cruise - expected) < .1:
+          if self.can.tick_ns >= sent and self.can.direction == direction:
+            self.policy.wheel_seen = max(self.policy.wheel_seen, self.can.tick_ns)
           self.policy.acknowledge_setting(expected, direction)
           self.feedback_ns = now
           self.feedback_status = "recovered" if self.feedback_status == "partial" else "ok"
