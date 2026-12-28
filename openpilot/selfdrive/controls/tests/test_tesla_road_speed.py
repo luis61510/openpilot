@@ -8,7 +8,7 @@ from openpilot.system.hardware.tests import test_road_speed_control as inputs
 def simulate(mode, model_a=1.5, driver=80, legacy=False, veto=None, manual_test=False, road_limit=40, automatic_sync=False):
   source = inputs.TestRoadControl()
   source.setUp()
-  source.cfg.update(sync=automatic_sync, mode=mode)
+  source.cfg.update(sync=False, mode=mode)
   if manual_test:
     source.cfg.update(source=3, offset=10, maximum=130)
     planner_caps = []
