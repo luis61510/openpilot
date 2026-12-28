@@ -72,6 +72,56 @@ class TestRoadControl(unittest.TestCase):
     self.assertEqual(self.ctrl.row["state"], "blocked")
     self.assertEqual(self.ctrl.cap, 51.)  # first step acknowledged, second timed out
 
+  def test_auto_sync_waits_for_feedback_and_does_not_become_manual(self):
+    self.cfg.update(source=3, offset=10, maximum=130)
+    sent = False
+    for _ in range(20):
+      cap, ticks = self.tick(50, 40)
+      if ticks:
+        self.assertEqual(ticks, [1])
+        sent = True
+        break
+    self.assertTrue(sent)
+    self.assertEqual(cap, 60.)
+    self.assertTrue(self.ctrl.automatic_setting)
+    self.assertIsNotNone(self.ctrl.pending)
+
+    # No acknowledgement: do not send another step.
+    for _ in range(2):
+      cap, ticks = self.tick(50, 40)
+      self.assertEqual(cap, 60.)
+      self.assertEqual(ticks, [])
+      self.assertTrue(self.ctrl.automatic_setting)
+
+    # Full feedback for exactly one 1 km/h step.
+    cap, ticks = self.tick(50, 41, 1)
+    self.assertEqual(cap, 60.)
+    self.assertEqual(ticks, [])
+    self.assertFalse(self.ctrl.policy.manual)
+    self.assertFalse(self.ctrl.sync_fault)
+    self.assertTrue(self.ctrl.automatic_setting)
+
+    # After the wheel returns to neutral and the step interval elapses,
+    # the next single step may be sent.
+    next_ticks = []
+    for _ in range(8):
+      cap, ticks = self.tick(50, 41)
+      if ticks:
+        next_ticks = ticks
+        break
+    self.assertEqual(next_ticks, [1])
+    self.assertFalse(self.ctrl.policy.manual)
+    self.assertFalse(self.ctrl.sync_fault)
+
+  def test_maximum_clamps_offset_target(self):
+    self.cfg.update(source=3, offset=10, maximum=55)
+    for _ in range(12):
+      cap, _ = self.tick(50, 40)
+    self.assertEqual(cap, 55.)
+    self.assertEqual(self.ctrl.row["effective_limit"], 55)
+    self.assertEqual(self.ctrl.row["target"], 55)
+    self.assertEqual(self.ctrl.verified_sign(), 50.)
+
   def test_timeout_and_late_feedback_preserve_lower_caps(self):
     for i in range(20):
       cap, ticks = self.tick(40, 80)
