@@ -497,11 +497,14 @@ class SpeedPolicy:
         # A confirmed scroll before the first stable sign can still select a
         # lower manual speed. Never replay that request against a later sign.
         self.manual_request = None
-        if setting >= effective_target:
+        if setting == effective_target:
           self.manual = False
           self.manual_token = None
-        elif setting > self.current:
-          self.current = max(self.current, min(setting, cfg["maximum"]))
+        elif setting > self.current and setting < effective_target:
+          # Never let a manual request above the verified road ceiling raise
+          # the policy target. Keep manual protection active so RoadSpeed can
+          # step the stock setpoint back down to the confirmed ceiling.
+          self.current = max(self.current, min(setting, effective_target, cfg["maximum"]))
       if self.manual:
         return result("manual")
     proposed = min(effective_target, cfg["maximum"]) if effective_target > self.current else effective_target
