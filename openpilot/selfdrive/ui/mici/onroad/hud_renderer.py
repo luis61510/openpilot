@@ -124,6 +124,8 @@ class HudRenderer(Widget):
     self._wheel_notice_set_kph = None
     self._wheel_notice_until = 0.0
     self._road_speed_status = {}
+    self._road_speed_previous_state = None
+    self._auto_resume_notice_until = 0.0
 
   def set_wheel_critical_icon(self, critical: bool):
     """Set the wheel icon to critical or normal state."""
@@ -190,6 +192,7 @@ class HudRenderer(Widget):
     self._draw_model_source(rect)
     self._draw_chestnut_telemetry(rect)
     self._draw_wheel_notice(rect)
+    self._draw_auto_resume_notice(rect)
 
   def _update_wheel_notice(self) -> None:
     """Poll the shared road-speed snapshot and retain each physical wheel step briefly."""
@@ -199,6 +202,10 @@ class HudRenderer(Widget):
     self._wheel_notice_poll = now + 0.08
     data = road.status(time.monotonic_ns())
     self._road_speed_status = data
+    state = data.get("state")
+    if self._road_speed_previous_state == "manual" and state not in (None, "manual", "idle", "off", "display"):
+      self._auto_resume_notice_until = now + 3.0
+    self._road_speed_previous_state = state
     stamp = data.get("wheel_ns")
     direction = data.get("wheel_direction")
     if type(stamp) is int and stamp > self._wheel_notice_ns and direction in (-1, 1):
@@ -252,6 +259,20 @@ class HudRenderer(Widget):
     rl.draw_rectangle(x, y, width, height, rl.Color(0, 0, 0, 190))
     rl.draw_text_ex(self._font_semi_bold, direction_text, rl.Vector2(x + 10, y + 4), 24, 0, color)
     rl.draw_text_ex(self._font_medium, status_text, rl.Vector2(x + 10, y + 32), 15, 0,
+                    rl.Color(255, 255, 255, 235))
+
+  def _draw_auto_resume_notice(self, rect: rl.Rectangle) -> None:
+    """Announce the confirmed transition from manual hold back to automatic control."""
+    if rl.get_time() >= self._auto_resume_notice_until:
+      return
+
+    width, height = 300, 64
+    x = int(rect.x + (rect.width - width) / 2)
+    y = int(rect.y + 18)
+    rl.draw_rectangle(x, y, width, height, rl.Color(0, 0, 0, 205))
+    rl.draw_text_ex(self._font_semi_bold, "自动增速已恢复", rl.Vector2(x + 14, y + 7), 25, 0,
+                    rl.Color(70, 230, 120, 255))
+    rl.draw_text_ex(self._font_medium, "已重新启用自动巡航速度调整", rl.Vector2(x + 14, y + 38), 14, 0,
                     rl.Color(255, 255, 255, 235))
 
   def render_steering_wheel(self, rect: rl.Rectangle) -> None:
