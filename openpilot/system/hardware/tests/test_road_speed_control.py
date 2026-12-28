@@ -333,24 +333,34 @@ class TestRoadControl(unittest.TestCase):
     for _ in range(20):
       self.assertEqual(self.tick(40, 45, 63), (45., []))
 
-  def test_manual_scroll_above_confirmed_maximum_keeps_c4_cap_and_reports_stock_value(self):
-    # The road target is 50 + 10 offset, but the configured maximum is 55.
-    self.cfg.update(source=3, maximum=55, offset=10, mode=2)
+  def test_manual_scroll_above_verified_road_ceiling_keeps_c4_cap_and_reports_stock_value(self):
+    # The verified road target is 45 + 10 offset = 55, below the 130 maximum.
+    self.cfg.update(source=3, maximum=130, offset=10, mode=2)
     for _ in range(14):
-      cap, _ = self.tick(50, 55, stock=55)
+      cap, _ = self.tick(45, 55, stock=55)
     self.assertEqual(cap, 55.)
     self.assertEqual(self.ctrl.row["effective_limit"], 55)
     self.assertEqual(self.ctrl.row["target"], 55)
 
-    # A physical +1 is acknowledged by the stock cluster at 56. C4 must
-    # report the real stock value while keeping its control target at 55.
-    cap, ticks = self.tick(50, 56, tick=1, stock=56)
+    # A physical +1 is acknowledged by the stock cluster at 56. C4 reports
+    # the real stock value, but must not lift its control target above 55.
+    cap, ticks = self.tick(45, 56, tick=1, stock=56)
     self.assertEqual(ticks, [])
     self.assertEqual(cap, 55.)
     self.assertEqual(self.ctrl.row["stock_kph"], 56)
     self.assertEqual(self.ctrl.row["set_kph"], 56)
     self.assertLessEqual(self.ctrl.row["target"], 55)
     self.assertTrue(self.ctrl.policy.manual)
+
+    # After the wheel debounce, C4 is allowed to correct one step downward.
+    correction_ticks = []
+    for _ in range(10):
+      _, ticks = self.tick(45, 56, stock=56)
+      if ticks:
+        correction_ticks = ticks
+        break
+    self.assertEqual(correction_ticks, [63])
+    self.assertEqual(self.ctrl.row["target"], 55)
 
   def test_manual_ceiling_unknown_panda_without_p4(self):
     self.cfg.update(source=3, maximum=130, offset=10)
