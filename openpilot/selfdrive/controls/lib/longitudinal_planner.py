@@ -224,8 +224,22 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
         v_cruise = min(legacy_target, v_cruise_driver, self.road_cap)
         self.road_effective_target = v_cruise
         if fresh and not sm["controlsState"].forceDecel and not sm["carState"].gasPressed:
-          ceilings = (self.tesla_sla.sync_ceiling_kph(_sla_lim_ms), self.sla.output_v_target * CV.MS_TO_KPH,
-                      self.scc.vision.output_v_target * CV.MS_TO_KPH, self.scc.map.output_v_target * CV.MS_TO_KPH)
+          # The road-speed controller's confirmed offset is authoritative only for
+          # independent planner ceilings that still represent the same raw sign.
+          # Do not raise unrelated lower SCC/vision/map targets.
+          verified_kph = getattr(sm["carStateSP"], "roadSpeedVerifiedSignKph", 0.) if verified else 0.
+          offset_kph = max(0., min(10., self.road_cap * CV.MS_TO_KPH - verified_kph)) if (
+            20. <= verified_kph <= 130. and verified_kph <= self.road_cap * CV.MS_TO_KPH <= verified_kph + 10.001) else 0.
+
+          def apply_confirmed_road_offset(limit_kph):
+            if offset_kph > 0. and abs(limit_kph - verified_kph) <= 1.0:
+              return limit_kph + offset_kph
+            return limit_kph
+
+          ceilings = (apply_confirmed_road_offset(self.tesla_sla.sync_ceiling_kph(_sla_lim_ms)),
+                      apply_confirmed_road_offset(self.sla.output_v_target * CV.MS_TO_KPH),
+                      apply_confirmed_road_offset(self.scc.vision.output_v_target * CV.MS_TO_KPH),
+                      apply_confirmed_road_offset(self.scc.map.output_v_target * CV.MS_TO_KPH))
           if all(0. < v < 10000. for v in ceilings):
             self.road_speed_ceiling_kph = min(130., *ceilings)
 
