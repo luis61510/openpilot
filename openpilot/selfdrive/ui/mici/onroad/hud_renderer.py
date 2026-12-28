@@ -205,13 +205,13 @@ class HudRenderer(Widget):
       self._wheel_notice_ns = stamp
       self._wheel_notice_direction = direction
       self._wheel_notice_status = data.get("wheel_status") or "wheel"
-      self._wheel_notice_set_kph = data.get("set_kph")
+      self._wheel_notice_set_kph = data.get("stock_kph", data.get("set_kph"))
       self._wheel_notice_until = now + 1.8
     elif type(stamp) is int and stamp == self._wheel_notice_ns and self._wheel_notice_until > now:
       status = data.get("wheel_status")
       if status:
         self._wheel_notice_status = status
-      value = data.get("set_kph")
+      value = data.get("stock_kph", data.get("set_kph"))
       if type(value) in (int, float):
         self._wheel_notice_set_kph = value
 
