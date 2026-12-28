@@ -203,7 +203,7 @@ class HudRenderer(Widget):
     data = road.status(time.monotonic_ns())
     self._road_speed_status = data
     state = data.get("state")
-    if self._road_speed_previous_state == "manual" and state not in (None, "manual", "idle", "off", "display"):
+    if self._road_speed_previous_state == "manual" and state in ("up", "stable"):
       self._auto_resume_notice_until = now + 3.0
     self._road_speed_previous_state = state
     stamp = data.get("wheel_ns")
