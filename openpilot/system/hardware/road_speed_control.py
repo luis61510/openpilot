@@ -547,8 +547,12 @@ def sample(sm, gps, now, can, policy, cfg, *, live=None, sync_pending=False):
   ahead = limit(snapshot.ahead * 3.6)
   distance = round(snapshot.distance, 1) if ahead else None
   token = confirmation.get("token") if recent(now, confirmation.get("ns"), 2.) else None
-  cluster = getattr(cs, "vCruiseCluster", 0.)
-  wheel = policy.observe_wheel(now, can, round(cluster) if active and 0 < cluster <= 200 else None)
+  # Tesla's current branch does not populate vCruiseCluster in CarState.
+  # DI_state mux 2 is the stock instrument-cluster cruise setpoint and is
+  # already decoded by TeslaCAN. Use only a fresh km/h sample so a physical
+  # wheel movement can be matched to the actual cluster feedback.
+  cluster = can.stock_setting if can.metric and recent(now, can.units_ns, .25) else None
+  wheel = policy.observe_wheel(now, can, cluster if active and cluster is not None and 0 < cluster <= 200 else None)
   row = policy.step(now, cfg, can.value(now) if valid else None, mapped, speed, setting, ahead, distance, token,
                    car_ns=can.limit_ns, map_ns=sm.logMonoTime["liveMapDataSP"], wheel=wheel, preview_confirmed=snapshot.confirmed,
                    sync_pending=sync_pending, map_status=snapshot.status)
