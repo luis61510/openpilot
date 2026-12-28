@@ -395,7 +395,7 @@ class SpeedPolicy:
     else:
       self.preview = self.preview_limit = self.preview_margin = None
     offset = max(0, min(MAX_OFFSET_KPH, int(cfg.get("offset", 0))))
-    effective_target = min(130, target + offset) if target else None
+    effective_target = min(130, cfg["maximum"], target + offset) if target else None
     row = {"ns": now, "effective_limit": effective_target, "preview_ready": False, "initial_margin_m": self.preview_margin, "car": car, "map": mapped, "ahead": ahead, "distance": distance, "source": origin,
            "limit": target, "offset": offset, "set_kph": setting, "speed_kph": round(speed*3.6, 1), "conflict": conflict, "wheel": wheel}
 
