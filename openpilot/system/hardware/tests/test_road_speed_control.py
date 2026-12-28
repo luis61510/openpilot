@@ -349,8 +349,13 @@ class TestRoadControl(unittest.TestCase):
       self.tick(80, 50, stock=50)
     self.assertEqual(self.ctrl.policy.confirmed_limit, 80)
 
-    # Driver scrolls up one step: C4 follows the confirmed cluster value.
+    # The physical pulse is published immediately, before the cluster setpoint changes.
     self.tick(80, 50, tick=1, stock=50)
+    self.assertEqual(self.ctrl.row["wheel_status"], "wheel")
+    self.assertEqual(self.ctrl.row["wheel_direction"], 1)
+    self.assertGreater(self.ctrl.row["wheel_ns"], 0)
+
+    # Driver scrolls up one step: C4 follows the confirmed cluster value.
     self.tick(80, 51, tick=0, stock=51)
     self.assertEqual(self.ctrl.row["wheel_status"], "matched")
     self.assertEqual(self.ctrl.row["wheel_direction"], 1)
@@ -359,9 +364,13 @@ class TestRoadControl(unittest.TestCase):
     self.assertEqual(self.ctrl.row["target"], 51)
     self.assertTrue(self.ctrl.policy.manual)
 
-    # Driver scrolls down one step: the lower cluster setting is applied
-    # immediately and remains the active C4 target.
+    # The down pulse is also visible before the new setpoint is confirmed.
     self.tick(80, 51, tick=63, stock=51)
+    self.assertEqual(self.ctrl.row["wheel_status"], "wheel")
+    self.assertEqual(self.ctrl.row["wheel_direction"], -1)
+    self.assertGreater(self.ctrl.row["wheel_ns"], 0)
+
+    # The lower cluster setting is then applied and remains the active C4 target.
     self.tick(80, 50, tick=0, stock=50)
     self.assertEqual(self.ctrl.row["wheel_status"], "matched")
     self.assertEqual(self.ctrl.row["wheel_direction"], -1)
