@@ -333,6 +333,25 @@ class TestRoadControl(unittest.TestCase):
     for _ in range(20):
       self.assertEqual(self.tick(40, 45, 63), (45., []))
 
+  def test_manual_scroll_above_confirmed_maximum_keeps_c4_cap_and_reports_stock_value(self):
+    # The road target is 50 + 10 offset, but the configured maximum is 55.
+    self.cfg.update(source=3, maximum=55, offset=10, mode=2)
+    for _ in range(14):
+      cap, _ = self.tick(50, 55, stock=55)
+    self.assertEqual(cap, 55.)
+    self.assertEqual(self.ctrl.row["effective_limit"], 55)
+    self.assertEqual(self.ctrl.row["target"], 55)
+
+    # A physical +1 is acknowledged by the stock cluster at 56. C4 must
+    # report the real stock value while keeping its control target at 55.
+    cap, ticks = self.tick(50, 56, tick=1, stock=56)
+    self.assertEqual(ticks, [])
+    self.assertEqual(cap, 55.)
+    self.assertEqual(self.ctrl.row["stock_kph"], 56)
+    self.assertEqual(self.ctrl.row["set_kph"], 56)
+    self.assertLessEqual(self.ctrl.row["target"], 55)
+    self.assertTrue(self.ctrl.policy.manual)
+
   def test_manual_ceiling_unknown_panda_without_p4(self):
     self.cfg.update(source=3, maximum=130, offset=10)
     self.sm['pandaStates'][0].teslaCapabilitiesKnown = False
