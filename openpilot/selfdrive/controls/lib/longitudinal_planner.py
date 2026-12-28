@@ -49,6 +49,12 @@ AGGRESSIVE_ACCEL_BOOST = 0.25  # m/s^2
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 
 
+def road_speed_ceiling_from_candidates(ceilings):
+  """Use the lowest available independent ceiling; ignore unavailable sources."""
+  valid = [float(v) for v in ceilings if np.isfinite(v) and 0. < v < 10000.]
+  return min(130., *valid) if valid else 0.
+
+
 def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, gas_coast=False, coast_profile=None,
                      *, ahead_m=0., road_cap=0., continuing_preview=False):
   j_cruise = np.interp(v_ego, J_CRUISE_BP, J_CRUISE_VALS)
@@ -248,8 +254,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
                       apply_confirmed_road_offset(self.sla.output_v_target * CV.MS_TO_KPH),
                       apply_confirmed_road_offset(self.scc.vision.output_v_target * CV.MS_TO_KPH),
                       apply_confirmed_road_offset(self.scc.map.output_v_target * CV.MS_TO_KPH))
-          if all(0. < v < 10000. for v in ceilings):
-            self.road_speed_ceiling_kph = min(130., *ceilings)
+          self.road_speed_ceiling_kph = road_speed_ceiling_from_candidates(ceilings)
 
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:
