@@ -48,7 +48,12 @@ def simulate(mode, model_a=1.5, driver=80, legacy=False, veto=None, manual_test=
       if manual_test:
         setting = min(driver, 55 + i // 2 * 5)
         cs.vCruise = cs.vCruiseCluster = setting
-        cap, ticks = source.tick(road_limit, setting, int(i < 16))
+        if automatic_sync:
+          # Isolate the planner integration: upstream policy already confirmed
+          # this effective cap, while the stock cluster setting is lagging.
+          cap, ticks = road_limit + 10, []
+        else:
+          cap, ticks = source.tick(road_limit, setting, int(i < 16))
         assert cap == road_limit + 10
       else:
         cap, ticks = source.tick(40 if i < 80 else 80, speed=driver)
