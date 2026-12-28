@@ -340,3 +340,29 @@ class TestRoadControl(unittest.TestCase):
       self.tick(40, 50)
     for i in range(40):
       self.assertEqual(self.tick(40, 90, int(i == 0)), (50., []))
+  def test_manual_wheel_changes_sync_from_fresh_stock_cluster_feedback(self):
+    # Tesla CarState on this branch does not populate vCruiseCluster. The
+    # physical wheel's new setpoint must therefore be matched against the
+    # fresh DI_state mux-2 value decoded by TeslaCAN.
+    self.cfg.update(source=3, maximum=130, offset=0, mode=2)
+    for _ in range(12):
+      self.tick(80, 50, stock=50)
+    self.assertEqual(self.ctrl.policy.confirmed_limit, 80)
+
+    # Driver scrolls up one step: C4 follows the confirmed cluster value.
+    self.tick(80, 50, tick=1, stock=50)
+    self.tick(80, 51, tick=0, stock=51)
+    self.assertEqual(self.ctrl.row["wheel_status"], "matched")
+    self.assertEqual(self.ctrl.row["set_kph"], 51)
+    self.assertEqual(self.ctrl.row["target"], 51)
+    self.assertTrue(self.ctrl.policy.manual)
+
+    # Driver scrolls down one step: the lower cluster setting is applied
+    # immediately and remains the active C4 target.
+    self.tick(80, 51, tick=63, stock=51)
+    self.tick(80, 50, tick=0, stock=50)
+    self.assertEqual(self.ctrl.row["wheel_status"], "matched")
+    self.assertEqual(self.ctrl.row["set_kph"], 50)
+    self.assertEqual(self.ctrl.row["target"], 50)
+    self.assertTrue(self.ctrl.policy.manual)
+
