@@ -54,8 +54,9 @@ def simulate(mode, model_a=1.5, driver=80, legacy=False, veto=None, manual_test=
         cap, ticks = source.tick(40 if i < 80 else 80, speed=driver)
       assert not ticks
       sm["carStateSP"].roadSpeedCapKph = cap
-        if manual_test:
-          sm["carStateSP"].roadSpeedVerifiedSignKph = road_limit
+      sm["carStateSP"].roadSpeedSyncActive = automatic_sync
+      if manual_test:
+        sm["carStateSP"].roadSpeedVerifiedSignKph = road_limit
     now = source.now + i % 2 * 50_000_000
     sm.logMonoTime = dict.fromkeys(SERVICES, now)
     cs.vEgo, cs.aEgo = v, a
