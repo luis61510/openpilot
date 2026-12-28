@@ -219,9 +219,17 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
           self.road_cap = cap * CV.KPH_TO_MS
           ahead_m = getattr(sm["carStateSP"], "roadSpeedAheadDistance", 0.)
       if self.road_cap > 0:
-        # One final ceiling for the cruise law and published plan. Independent
-        # limits can tighten it, but must never authorize raising the setpoint.
-        v_cruise = min(legacy_target, v_cruise_driver, self.road_cap)
+        # When the Tesla wheel-sync policy is actively applying a confirmed
+        # road target, the driver's stored cruise value may lag behind while
+        # the scroll command/cluster feedback is in flight. In that state use
+        # the verified road target as the cruise-law goal; MPC/curve/lead and
+        # braking constraints remain independent. Without active sync, preserve
+        # the stock driver-set-speed ceiling exactly.
+        road_sync_active = fresh and getattr(sm["carStateSP"], "roadSpeedSyncActive", False)
+        if road_sync_active and not long_control_off and not sm["controlsState"].forceDecel and not sm["carState"].gasPressed:
+          v_cruise = min(self.road_cap, V_CRUISE_MAX)
+        else:
+          v_cruise = min(legacy_target, v_cruise_driver, self.road_cap)
         self.road_effective_target = v_cruise
         if fresh and not sm["controlsState"].forceDecel and not sm["carState"].gasPressed:
           # The road-speed controller's confirmed offset is authoritative only for
