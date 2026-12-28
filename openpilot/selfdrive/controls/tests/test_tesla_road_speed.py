@@ -309,3 +309,12 @@ def test_ramp_rejection_without_p4():
 def test_planner_wheel_vetoes():
   for veto in ("model", "red", "collision", "lead", "second"):
     simulate(2, veto=veto)
+
+
+def test_road_speed_ceiling_ignores_unavailable_sources_but_keeps_lower_valid_limit():
+  # A missing SLA/vision/map candidate must not cancel an otherwise verified
+  # road ceiling. Any available lower independent limit still wins.
+  assert lp.road_speed_ceiling_from_candidates((70., 0., 80., 0.)) == 70.
+  assert lp.road_speed_ceiling_from_candidates((70., 45., 0., 80.)) == 45.
+  assert lp.road_speed_ceiling_from_candidates((0., float("nan"), float("inf"), -1.)) == 0.
+  assert lp.road_speed_ceiling_from_candidates((140., 0., 150.)) == 130.
