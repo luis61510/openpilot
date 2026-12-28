@@ -123,6 +123,7 @@ class HudRenderer(Widget):
     self._wheel_notice_status = ""
     self._wheel_notice_set_kph = None
     self._wheel_notice_until = 0.0
+    self._road_speed_status = {}
 
   def set_wheel_critical_icon(self, critical: bool):
     """Set the wheel icon to critical or normal state."""
@@ -152,6 +153,13 @@ class HudRenderer(Widget):
     car_state = sm['carState']
 
     set_speed = car_state.vCruiseCluster
+    # Tesla CarState on this branch does not populate vCruiseCluster. Prefer
+    # the fresh DI_state mux-2 stock setpoint exported by RoadSpeed so the C4
+    # HUD shows the same numeric cruise value as the instrument cluster.
+    stock_kph = self._road_speed_status.get("stock_kph")
+    if (type(stock_kph) in (int, float) and math.isfinite(stock_kph)
+        and 0 < stock_kph < SET_SPEED_NA):
+      set_speed = float(stock_kph)
     engaged = sm['selfdriveState'].enabled
     if (set_speed != self.set_speed and engaged) or (engaged and not self._engaged):
       self._set_speed_changed_time = rl.get_time()
@@ -190,6 +198,7 @@ class HudRenderer(Widget):
       return
     self._wheel_notice_poll = now + 0.08
     data = road.status(time.monotonic_ns())
+    self._road_speed_status = data
     stamp = data.get("wheel_ns")
     direction = data.get("wheel_direction")
     if type(stamp) is int and stamp > self._wheel_notice_ns and direction in (-1, 1):
