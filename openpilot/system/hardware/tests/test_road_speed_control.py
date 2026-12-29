@@ -122,6 +122,11 @@ class TestRoadControl(unittest.TestCase):
     sent = False
     for _ in range(20):
       cap, ticks = self.tick(40, 28, stock=28)
+      # The road-limit confirmation intentionally takes about one second.
+      # Until it is stable, retain the original 28 km/h cap and send no pulse.
+      if cap == 28.:
+        self.assertEqual(ticks, [])
+        continue
       self.assertEqual(cap, 50.)
       if ticks:
         self.assertEqual(ticks, [1])
@@ -410,6 +415,11 @@ class TestRoadControl(unittest.TestCase):
     self.assertEqual(self.ctrl.row["set_kph"], 51)
     self.assertEqual(self.ctrl.row["target"], 51)
     self.assertTrue(self.ctrl.policy.manual)
+
+    # Let the 1.5 s reverse-scroll resume gesture window expire. This next
+    # downward pulse is an ordinary manual adjustment, not the resume gesture.
+    for _ in range(16):
+      self.tick(80, 51, stock=51)
 
     # The down pulse is also visible before the new setpoint is confirmed.
     self.tick(80, 51, tick=63, stock=51)
