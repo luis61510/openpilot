@@ -306,7 +306,7 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
     if (!safety_setup.tesla_longitudinal || !safety_setup.tesla_has_vehicle_bus || !safety.controls_allowed ||
         !safety.cruise_engaged_prev || !safety.vehicle_moving || safety.brake_pressed || safety.gas_pressed ||
         safety.tesla_stock_aeb || !tesla_is_op_owned() || !safety.tesla_wheel_cruise || !safety.tesla_wheel_long ||
-        (safety.tesla_wheel_expected != 0U) || (safety.tesla_wheel_speed < 30U) ||
+        (safety.tesla_wheel_expected != 0U) ||
         ((tick == 1U) && (safety.tesla_wheel_speed >= 130U)) || ((tick == 63U) && (safety.tesla_wheel_speed <= 30U)) ||
         !safety.tesla_wheel_ready || ((tick != 1U) && (tick != 63U)) ||
         (safety_get_ts_elapsed(safety_ts, safety.tesla_wheel_rx_ts) > 250000U) ||
