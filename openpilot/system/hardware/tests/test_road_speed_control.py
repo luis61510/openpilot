@@ -113,6 +113,24 @@ class TestRoadControl(unittest.TestCase):
     self.assertFalse(self.ctrl.policy.manual)
     self.assertFalse(self.ctrl.sync_fault)
 
+  def test_auto_sync_can_raise_from_below_30_kph(self):
+    # A valid stock cruise setting below 30 km/h must not block upward sync.
+    # The target remains >= 30; only the current-setting floor is removed.
+    self.cfg.update(source=3, offset=10, maximum=130)
+    self.follow_planner = False
+    self.sm["longitudinalPlanSP"].vTarget = 50. / 3.6
+    sent = False
+    for _ in range(20):
+      cap, ticks = self.tick(40, 28, stock=28)
+      self.assertEqual(cap, 50.)
+      if ticks:
+        self.assertEqual(ticks, [1])
+        sent = True
+        break
+    self.assertTrue(sent, "upward sync should start from a 28 km/h stock setpoint")
+    self.assertEqual(self.ctrl.pending[1:], (28, 1))
+    self.assertTrue(self.ctrl.automatic_setting)
+
   def test_maximum_clamps_offset_target(self):
     self.cfg.update(source=3, offset=10, maximum=55)
     for _ in range(12):
