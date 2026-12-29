@@ -456,6 +456,36 @@ class TestTeslaStockSafety(TestTeslaSafetyBase):
       self.assertFalse(self._tx(self._long_control_msg(0, acc_state=acc_state, accel_limits=(self.MIN_ACCEL, self.MAX_ACCEL))))
       self.assertEqual(should_tx, self._tx(self._long_control_msg(0, acc_state=acc_state)))
 
+  def test_speed_wheel_can_raise_below_30(self):
+    def wheel(tick=0, byte=0, bus=1):
+      return libsafety_py.make_CANPacket(0x3C2, bus, bytes([1, byte, 0, tick, 0, 0, 0, 0]))
+
+    def engage(speed):
+      self.assertTrue(self._rx(self._vehicle_moving_msg(10)))
+      self.assertTrue(self._rx(self.packer.make_can_msg_safety("DI_state", 0, {"DI_cruiseState": 2, "DI_speedUnits": 1, "DI_digitalSpeed": speed})))
+      self.assertTrue(self._tx(self._long_control_msg(50, acc_state=4)))
+
+    self.safety.set_current_safety_param_sp(TeslaSafetyFlagsSP.HAS_VEHICLE_BUS | TeslaSafetyFlagsSP.SPEED_WHEEL)
+    self.safety.set_safety_hooks(self.SAFETY_MODEL, self.SAFETY_PARAM)
+    self.safety.init_tests()
+    self.safety.set_current_safety_param_sp(TeslaSafetyFlagsSP.HAS_VEHICLE_BUS | TeslaSafetyFlagsSP.SPEED_WHEEL)
+
+    # Automatic upward sync must work below 30 km/h, one confirmed step at a time.
+    engage(28)
+    self.assertTrue(self._rx(wheel()))
+    self.assertTrue(self._tx(wheel(1)))
+
+    self.safety.set_timer(510000)
+    engage(29)
+    self.assertTrue(self._rx(wheel()))
+    self.assertTrue(self._tx(wheel(1)))
+
+    # Downward correction at 30 km/h remains blocked by the existing lower bound.
+    self.safety.set_timer(1020000)
+    engage(30)
+    self.assertTrue(self._rx(wheel()))
+    self.assertFalse(self._tx(wheel(63)))
+
   def test_no_aeb(self):
     for aeb_event in range(4):
       should_tx = aeb_event == 0
