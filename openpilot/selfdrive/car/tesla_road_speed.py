@@ -257,7 +257,7 @@ class RoadSpeed:
       target = row["effective_limit"]
       if current <= target:
         return
-    if current == target or current < 30 or not 30 <= target <= 130 or can.stock_setting != current:
+    if current == target or not 30 <= target <= 130 or can.stock_setting != current:
       return
     if not abs(cs.cruiseState.speed * 3.6 - current) < .1:
       return
