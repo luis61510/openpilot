@@ -434,9 +434,11 @@ class SpeedPolicy:
       self.manual = cfg["manual"] and wheel != "resume"
       # A physical scroll can always lower the plan. A higher setting needs a
       # fresh, independently confirmed ceiling, even during a manual hold.
+      # Compare with the policy value captured before this sample, not last_set:
+      # last_set may already have been advanced by an earlier feedback path.
       previous = self.current
       self.current = min(previous, setting)
-      if (self.manual and not self.tracked and car and wheel == "matched" and self.last_set is not None and setting > self.last_set
+      if (self.manual and not self.tracked and car and wheel == "matched" and setting > previous
           and effective_target and not conflict and not self.preview and cfg["mode"] == 2):
         if self.confirmed_limit is not None and setting > previous:
           self.current = max(self.current, min(setting, self.confirmed_limit, effective_target, cfg["maximum"]))
