@@ -217,7 +217,17 @@ class RoadSpeed:
       not self.policy.manual and row["target"] is not None and row["set_kph"] is not None and
       row["target"] > row["set_kph"] and sync_state in ("ready", "pending", "neutral")
     ) or (self.active and not self.policy.manual and self.pending is not None)
-    self.row = dict(row, correction=bool(correction), cfg=cfg, sync_state=sync_state, planner_limit=self.planner_limit, feedback_status=self.feedback_status,
+    # The HUD's MAX value follows the verified C4 target while an automatic
+    # up/down correction is in progress. Manual/fault states continue to show
+    # the actual stock setpoint; never present an unacknowledged value as feedback.
+    display_target = (
+      self.active and self.sync and self.panda_ready and not self.sync_fault and
+      row["target"] is not None and row["set_kph"] is not None and
+      row["target"] != row["set_kph"] and (not self.policy.manual or correction) and
+      sync_state in ("ready", "pending", "neutral", "limited")
+    )
+    self.row = dict(row, correction=bool(correction), display_target=bool(display_target),
+                    cfg=cfg, sync_state=sync_state, planner_limit=self.planner_limit, feedback_status=self.feedback_status,
                     stock_kph=stock, plan_kph=self.plan_target, reason=reason,
                     preview_shortfall_m=round(road.preview_shortfall_m(row), 1) if self.active else 0.,
                     warning=road.short_notice(row, self.active, cfg, (now - start) * 1e-9))
