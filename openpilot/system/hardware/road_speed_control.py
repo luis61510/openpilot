@@ -119,7 +119,8 @@ def hud_set_speed(data, fallback):
   """Select the C4 target while automatic sync is active, otherwise stock feedback."""
   if not isinstance(data, dict):
     return fallback
-  keys = ("target", "stock_kph") if data.get("display_target") is True else ("stock_kph",)
+  automatic = data.get("display_target") is True and data.get("sync_state") not in ("manual", "fault")
+  keys = ("target", "stock_kph") if automatic else ("stock_kph",)
   for key in keys:
     value = data.get(key)
     if type(value) in (int, float) and math.isfinite(value) and 0 < value < 255:
