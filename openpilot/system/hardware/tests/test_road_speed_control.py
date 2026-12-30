@@ -84,6 +84,7 @@ class TestRoadControl(unittest.TestCase):
     self.assertTrue(sent)
     self.assertEqual(cap, 60.)
     self.assertTrue(self.ctrl.automatic_setting)
+    self.assertTrue(self.ctrl.row["display_target"])
     self.assertIsNotNone(self.ctrl.pending)
 
     # No acknowledgement: do not send another step.
@@ -384,6 +385,7 @@ class TestRoadControl(unittest.TestCase):
         break
     self.assertEqual(correction_ticks, [63])
     self.assertEqual(self.ctrl.row["target"], 55)
+    self.assertTrue(self.ctrl.row["display_target"])
 
   def test_manual_ceiling_unknown_panda_without_p4(self):
     self.cfg.update(source=3, maximum=130, offset=10)
@@ -415,6 +417,7 @@ class TestRoadControl(unittest.TestCase):
     self.assertEqual(self.ctrl.row["set_kph"], 51)
     self.assertEqual(self.ctrl.row["target"], 51)
     self.assertTrue(self.ctrl.policy.manual)
+    self.assertFalse(self.ctrl.row["display_target"])
 
     # Let the 1.5 s reverse-scroll resume gesture window expire. This next
     # downward pulse is an ordinary manual adjustment, not the resume gesture.
@@ -436,3 +439,16 @@ class TestRoadControl(unittest.TestCase):
     self.assertEqual(self.ctrl.row["target"], 50)
     self.assertTrue(self.ctrl.policy.manual)
 
+
+  def test_hud_set_speed_uses_target_only_during_automatic_sync(self):
+    status = {"display_target": True, "target": 60., "stock_kph": 50}
+    self.assertEqual(road.hud_set_speed(status, 0.), 60.)
+
+    # Manual takeover and feedback faults must display the actual Tesla value.
+    for state in ({"display_target": False}, {"sync_state": "fault"}):
+      self.assertEqual(road.hud_set_speed(status | state, 0.), 50.)
+
+    # Invalid/missing target falls back to stock feedback, then to CarState.
+    self.assertEqual(road.hud_set_speed(status | {"target": float("nan")}, 0.), 50.)
+    self.assertEqual(road.hud_set_speed({}, 47.), 47.)
+    self.assertEqual(road.hud_set_speed({"display_target": True, "target": 0., "stock_kph": None}, 47.), 47.)
