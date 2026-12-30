@@ -154,14 +154,11 @@ class HudRenderer(Widget):
 
     car_state = sm['carState']
 
-    set_speed = car_state.vCruiseCluster
-    # Tesla CarState on this branch does not populate vCruiseCluster. Prefer
-    # the fresh DI_state mux-2 stock setpoint exported by RoadSpeed so the C4
-    # HUD shows the same numeric cruise value as the instrument cluster.
-    stock_kph = self._road_speed_status.get("stock_kph")
-    if (type(stock_kph) in (int, float) and math.isfinite(stock_kph)
-        and 0 < stock_kph < SET_SPEED_NA):
-      set_speed = float(stock_kph)
+    # During automatic synchronization show the C4's verified target; once
+    # the driver takes over or feedback faults, show the actual stock setpoint.
+    # This keeps the MAX display aligned with the active control target without
+    # claiming that an unacknowledged Tesla setpoint has already been applied.
+    set_speed = road.hud_set_speed(self._road_speed_status, car_state.vCruiseCluster)
     engaged = sm['selfdriveState'].enabled
     if (set_speed != self.set_speed and engaged) or (engaged and not self._engaged):
       self._set_speed_changed_time = rl.get_time()
