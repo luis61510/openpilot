@@ -303,11 +303,14 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
 
   if (msg->addr == 0x3C2U) {
     const uint8_t tick = msg->data[3] & 63U;
+    // No 30 km/h setpoint floor: road-speed sync may follow lower limits.
+    // Keep an absolute 5-130 km/h range so a pulse cannot underflow or exceed
+    // the stock cruise ceiling.
     if (!safety_setup.tesla_longitudinal || !safety_setup.tesla_has_vehicle_bus || !safety.controls_allowed ||
         !safety.cruise_engaged_prev || !safety.vehicle_moving || safety.brake_pressed || safety.gas_pressed ||
         safety.tesla_stock_aeb || !tesla_is_op_owned() || !safety.tesla_wheel_cruise || !safety.tesla_wheel_long ||
-        (safety.tesla_wheel_expected != 0U) || (safety.tesla_wheel_speed < 30U) ||
-        ((tick == 1U) && (safety.tesla_wheel_speed >= 130U)) || ((tick == 63U) && (safety.tesla_wheel_speed <= 30U)) ||
+        (safety.tesla_wheel_expected != 0U) ||
+        ((tick == 1U) && (safety.tesla_wheel_speed >= 130U)) || ((tick == 63U) && (safety.tesla_wheel_speed <= 5U)) ||
         !safety.tesla_wheel_ready || ((tick != 1U) && (tick != 63U)) ||
         (safety_get_ts_elapsed(safety_ts, safety.tesla_wheel_rx_ts) > 250000U) ||
         (safety_get_ts_elapsed(safety_ts, safety.tesla_wheel_di_ts) > 250000U) ||

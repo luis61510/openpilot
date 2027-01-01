@@ -42,7 +42,7 @@ PERS_HWY_ENTER_KPH = 105.0
 PERS_HWY_EXIT_KPH = 97.0
 
 # 2. Tesla Visual Speed Limit Assist (SLA)
-SLA_MIN_VALID_KPH = 30.0
+SLA_MIN_VALID_KPH = 5.0
 SLA_MAX_VALID_KPH = 130.0
 SLA_CHANGE_DEBOUNCE_S = 0.5
 SLA_DECEL_RAMP_MS2 = 1.2  # smooth downward ramp rate on v_cruise cap

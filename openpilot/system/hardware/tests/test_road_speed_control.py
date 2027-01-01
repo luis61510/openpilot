@@ -102,6 +102,51 @@ class TestRoadControl(unittest.TestCase):
     self.assertEqual(steps.count(1), 30)
     self.assertEqual(steps.count(-1), 30)
 
+  def test_auto_sync_starts_below_30_and_follows_low_limits(self):
+    self.cfg.update(source=3, offset=0, maximum=130, mode=2, sync=True)
+    speed = 28
+    queued = 0
+    steps = []
+    # 28 -> 20 then 20 -> 30. The old 30 km/h setpoint floor blocked both
+    # directions; the only lower bound should be the valid 5 km/h limit floor.
+    for limit, expected in ((20, 20), (30, 30)):
+      for _ in range(800):
+        tick = 63 if queued < 0 else queued
+        if queued:
+          speed += queued
+          queued = 0
+        cap, ticks = self.tick(limit, speed, tick)
+        if ticks:
+          self.assertIn(ticks, ([1], [63]))
+          queued = 1 if ticks == [1] else -1
+          steps.append(queued)
+        if cap == expected and speed == expected and self.ctrl.pending is None:
+          break
+      else:
+        self.fail(f"did not reach {expected} from {speed}")
+      self.assertFalse(self.ctrl.policy.manual)
+      self.assertFalse(self.ctrl.sync_fault)
+    self.assertEqual(steps.count(-1), 8)
+    self.assertEqual(steps.count(1), 10)
+
+  def test_auto_step_status_is_published_for_hud(self):
+    self.cfg.update(source=3, offset=0, maximum=130, mode=2, sync=True)
+    for _ in range(20):
+      cap, ticks = self.tick(40, 28)
+      if ticks:
+        self.assertEqual(ticks, [1])
+        break
+    else:
+      self.fail("did not send the first upward step below 30 km/h")
+    self.assertEqual(self.ctrl.step_state, "pending")
+    self.assertEqual(self.ctrl.step_kph, 29)
+    self.tick(40, 29, tick=1)
+    row = self.ctrl.row
+    self.assertEqual(row["step_direction"], 1)
+    self.assertEqual(row["step_kph"], 29)
+    self.assertEqual(row["step_state"], "confirmed")
+    self.assertGreater(row["step_ns"], 0)
+
   def test_maximum_clamps_offset_target(self):
     self.cfg.update(source=3, offset=10, maximum=55)
     for _ in range(15):

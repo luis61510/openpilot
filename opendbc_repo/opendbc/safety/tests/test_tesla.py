@@ -491,6 +491,60 @@ class TestTeslaLongitudinalSafety(TestTeslaSafetyBase):
   # Scheme A defaults to STOCK_OWNED passthrough until OP transmits active control frames
   FWD_BLACKLISTED_ADDRS: dict[int, list[int]] = {}
 
+  def test_speed_wheel_no_30kph_floor(self):
+    def wheel(tick=0, byte=0, bus=1):
+      return libsafety_py.make_CANPacket(0x3C2, bus, bytes([1, byte, 0, tick, 0, 0, 0, 0]))
+
+    def engage(speed):
+      self.assertTrue(self._rx(self._vehicle_moving_msg(10)))
+      self.assertTrue(self._rx(self.packer.make_can_msg_safety(
+        "DI_state", 0, {"DI_cruiseState": 2, "DI_speedUnits": 1, "DI_digitalSpeed": speed})))
+      self.assertTrue(self._tx(self._long_control_msg(50, acc_state=4)))
+
+    flags = TeslaSafetyFlagsSP.HAS_VEHICLE_BUS | TeslaSafetyFlagsSP.SPEED_WHEEL
+    self.safety.set_current_safety_param_sp(flags)
+    self.safety.set_safety_hooks(self.SAFETY_MODEL, self.SAFETY_PARAM)
+    self.safety.init_tests()
+    self.safety.set_current_safety_param_sp(flags)
+
+    # A 5 km/h setpoint may be increased; the old 30 km/h floor must not block it.
+    engage(5)
+    self.assertTrue(self._rx(wheel()))
+    self.assertTrue(self._tx(wheel(1)))
+    # The absolute ceiling at 130 km/h is unchanged.
+    self.safety.set_timer(510000)
+    engage(6)
+    engage(130)
+    self.assertTrue(self._rx(wheel()))
+    self.assertFalse(self._tx(wheel(1)))
+
+  def test_speed_wheel_can_lower_below_30(self):
+    def wheel(tick=0, byte=0, bus=1):
+      return libsafety_py.make_CANPacket(0x3C2, bus, bytes([1, byte, 0, tick, 0, 0, 0, 0]))
+
+    def engage(speed):
+      self.assertTrue(self._rx(self._vehicle_moving_msg(10)))
+      self.assertTrue(self._rx(self.packer.make_can_msg_safety(
+        "DI_state", 0, {"DI_cruiseState": 2, "DI_speedUnits": 1, "DI_digitalSpeed": speed})))
+      self.assertTrue(self._tx(self._long_control_msg(50, acc_state=4)))
+
+    flags = TeslaSafetyFlagsSP.HAS_VEHICLE_BUS | TeslaSafetyFlagsSP.SPEED_WHEEL
+    self.safety.set_current_safety_param_sp(flags)
+    self.safety.set_safety_hooks(self.SAFETY_MODEL, self.SAFETY_PARAM)
+    self.safety.init_tests()
+    self.safety.set_current_safety_param_sp(flags)
+
+    # Downward steps are allowed at 29 -> 28 km/h.
+    engage(29)
+    self.assertTrue(self._rx(wheel()))
+    self.assertTrue(self._tx(wheel(63)))
+    # The hard lower bound is the 5 km/h minimum valid road-limit value.
+    self.safety.set_timer(1020000)
+    engage(28)
+    engage(5)
+    self.assertTrue(self._rx(wheel()))
+    self.assertFalse(self._tx(wheel(63)))
+
   def test_speed_wheel_gates(self):
     def wheel(tick=0, byte=0, bus=1):
       return libsafety_py.make_CANPacket(0x3C2, bus, bytes([1, byte, 0, tick, 0, 0, 0, 0]))

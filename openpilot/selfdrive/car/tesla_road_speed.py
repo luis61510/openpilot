@@ -7,6 +7,13 @@ from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP, TeslaSafetyFlagsSP
 from openpilot.system.hardware import road_speed_control as road
 
 
+# The legacy 30 km/h setpoint floor is intentionally gone. Five km/h is the
+# lowest valid road-limit input, and the wheel pulse itself must never drive
+# the stock setpoint below it or above 130 km/h.
+WHEEL_MIN_KPH = 5
+WHEEL_MAX_KPH = 130
+
+
 class RoadSpeed:
   def __init__(self, cp_sp, params):
     from openpilot.cereal import messaging
@@ -33,6 +40,10 @@ class RoadSpeed:
     self.blocked_count = None
     self.feedback_ns = 0
     self.feedback_status = "idle"
+    self.step_ns = 0
+    self.step_direction = 0
+    self.step_kph = 0
+    self.step_state = ""
     self.preview_start = self.preview_limit = None
     self.active = False
     self.cap = 0.
@@ -135,6 +146,7 @@ class RoadSpeed:
         self.policy.wheel_seen = max(self.policy.wheel_seen, self.can.tick_ns)
       if not active or not self.panda_ready or not self.can.metric or not road.recent(now, sent, 1.2):
         self.feedback_status = "timeout" if not road.recent(now, sent, 1.2) else "interrupted"
+        self.step_state = self.feedback_status
         self.sync_fault = True
         self.pending = None
       elif self.can.units_ns > sent and road.recent(now, self.can.units_ns, .25):
@@ -148,6 +160,7 @@ class RoadSpeed:
             not (abs(cruise - expected) < .1 or abs(cruise - before) < .1)):
           self.sync_fault = True
           self.feedback_status = "mismatch"
+          self.step_state = "mismatch"
           self.pending = None
         elif setting == expected and stock == expected and abs(cruise - expected) < .1:
           if self.can.tick_ns >= sent and self.can.direction == direction:
@@ -155,9 +168,11 @@ class RoadSpeed:
           self.policy.acknowledge_setting(expected, direction)
           self.feedback_ns = now
           self.feedback_status = "recovered" if self.feedback_status == "partial" else "ok"
+          self.step_state = "confirmed"
           self.pending = None
         elif setting == expected or stock == expected or abs(cruise - expected) < .1:
           self.feedback_status = "partial"
+          self.step_state = "partial"
           self.policy.last_set = setting
 
     # A missing or inconsistent acknowledgement is not a driver override.
@@ -219,8 +234,11 @@ class RoadSpeed:
       not self.policy.manual and row["target"] is not None and row["set_kph"] is not None and
       row["target"] > row["set_kph"] and sync_state in ("ready", "pending", "neutral")
     ) or (self.active and not self.policy.manual and self.pending is not None)
+    step_recent = road.recent(now, self.step_ns, 1.5)
     self.row = dict(row, correction=bool(correction), cfg=cfg, sync_state=sync_state, planner_limit=self.planner_limit, feedback_status=self.feedback_status,
                     stock_kph=stock, plan_kph=self.plan_target, reason=reason,
+                    step_ns=self.step_ns if step_recent else 0, step_direction=self.step_direction if step_recent else 0,
+                    step_kph=self.step_kph if step_recent else None, step_state=self.step_state if step_recent else "",
                     preview_shortfall_m=round(road.preview_shortfall_m(row), 1) if self.active else 0.,
                     warning=road.short_notice(row, self.active, cfg, (now - start) * 1e-9))
     return self.cap
@@ -259,7 +277,7 @@ class RoadSpeed:
       target = row["effective_limit"]
       if current <= target:
         return
-    if current == target or current < 30 or not 30 <= target <= 130 or can.stock_setting != current:
+    if current == target or not WHEEL_MIN_KPH <= target <= WHEEL_MAX_KPH or can.stock_setting != current:
       return
     if not abs(cs.cruiseState.speed * 3.6 - current) < .1:
       return
@@ -278,3 +296,7 @@ class RoadSpeed:
     self.last_tx = now
     self.pending = now, current, direction
     self.feedback_status = "pending"
+    self.step_ns = now
+    self.step_direction = direction
+    self.step_kph = current + direction
+    self.step_state = "pending"

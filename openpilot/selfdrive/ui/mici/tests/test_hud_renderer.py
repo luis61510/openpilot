@@ -61,5 +61,62 @@ class TestHudRendererSetSpeed(unittest.TestCase):
     self.assertEqual(fake_rl.draw_text_ex.call_count, 2)
 
 
+class TestHudRendererStepNotice(unittest.TestCase):
+  def _make_hud(self):
+    hud = object.__new__(hr.HudRenderer)
+    hud._wheel_notice_poll = 0.0
+    hud._wheel_notice_ns = 0
+    hud._wheel_notice_kind = ""
+    hud._wheel_notice_direction = 0
+    hud._wheel_notice_status = ""
+    hud._wheel_notice_set_kph = None
+    hud._wheel_notice_until = 0.0
+    hud._road_speed_status = {}
+    hud._font_medium = "medium"
+    hud._font_semi_bold = "semi_bold"
+    return hud
+
+  def test_update_tracks_auto_step_and_confirmation(self):
+    hud = self._make_hud()
+    status = {"step_ns": 101, "step_direction": 1, "step_kph": 51, "step_state": "pending"}
+    fake_rl = SimpleNamespace(get_time=lambda: 10.0)
+    with patch.object(hr, "rl", fake_rl), patch.object(hr.road, "status", return_value=status), \
+         patch.object(hr.time, "monotonic_ns", return_value=1000):
+      hud._update_wheel_notice()
+    self.assertEqual((hud._wheel_notice_kind, hud._wheel_notice_direction), ("auto", 1))
+    self.assertEqual((hud._wheel_notice_status, hud._wheel_notice_set_kph), ("pending", 51))
+
+    fake_rl.get_time = lambda: 10.1
+    with patch.object(hr, "rl", fake_rl), \
+         patch.object(hr.road, "status", return_value=status | {"step_state": "confirmed"}), \
+         patch.object(hr.time, "monotonic_ns", return_value=1100):
+      hud._update_wheel_notice()
+    self.assertEqual(hud._wheel_notice_status, "confirmed")
+    self.assertEqual(hud._wheel_notice_set_kph, 51)
+
+  def test_draw_step_notice_shows_direction_value_and_feedback(self):
+    hud = self._make_hud()
+    hud._wheel_notice_kind = "auto"
+    hud._wheel_notice_direction = -1
+    hud._wheel_notice_status = "confirmed"
+    hud._wheel_notice_set_kph = 49
+    hud._wheel_notice_until = 20.0
+    fake_rl = SimpleNamespace(
+      get_time=lambda: 10.0,
+      Vector2=lambda x, y: ("vec2", x, y),
+      Color=lambda r, g, b, a: ("color", r, g, b, a),
+      draw_rectangle=Mock(),
+      draw_text_ex=Mock(),
+    )
+    rect = SimpleNamespace(x=72.0, y=0.0, width=464.0, height=240.0)
+    sm = SimpleNamespace(alive={"chestnutGpuState": False}, valid={}, seen={})
+    with patch.object(hr, "rl", fake_rl), patch.object(hr, "ui_state", SimpleNamespace(sm=sm)):
+      hud._draw_wheel_notice(rect)
+    fake_rl.draw_rectangle.assert_called_once()
+    texts = [call.args[1] for call in fake_rl.draw_text_ex.call_args_list]
+    self.assertIn("自动 −1 km/h  49", texts)
+    self.assertIn("已确认", texts)
+
+
 if __name__ == "__main__":
   unittest.main()

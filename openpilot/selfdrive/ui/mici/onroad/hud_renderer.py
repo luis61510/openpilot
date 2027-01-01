@@ -1,4 +1,5 @@
 import math
+import time
 import numpy as np
 import raylib_nb as rl
 from dataclasses import dataclass
@@ -12,6 +13,7 @@ from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.system.hardware import road_speed_control as road
 
 
 # Constants
@@ -20,10 +22,27 @@ KM_TO_MILE = 0.621371
 CRUISE_DISABLED_CHAR = '–'
 
 SET_SPEED_PERSISTENCE = 2.5  # seconds
+STEP_NOTICE_PERSISTENCE = 1.8  # seconds
 WHEEL_SIZE = 52
 WHEEL_WHITE = rl.Color(255, 255, 255, 255)
 WHEEL_GREEN = rl.Color(0, 255, 64, 255)
 WHEEL_ORANGE = rl.Color(255, 115, 0, 255)
+STEP_STATUS_TEXT = {
+  "pending": "等待原车确认",
+  "partial": "等待原车确认",
+  "confirmed": "已确认",
+  "ok": "已确认",
+  "matched": "已确认",
+  "resume": "已恢复自动调速",
+  "wheel": "收到信号",
+  "unconfirmed": "等待仪表反馈",
+  "mismatch": "反馈不符",
+  "opposite": "仪表反馈方向不符",
+  "timeout": "确认超时",
+  "interrupted": "同步中断",
+}
+STEP_STATUS_CONFIRMED = ("confirmed", "ok", "matched", "resume")
+STEP_STATUS_FAILED = ("mismatch", "opposite", "timeout", "interrupted")
 
 
 def _texture(rgba: np.ndarray, px: float) -> rl.Texture:
@@ -115,6 +134,15 @@ class HudRenderer(Widget):
     self._set_speed_alpha = 0.0
     self._chestnut_alpha_filter = FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps)
 
+    self._wheel_notice_poll = 0.0
+    self._wheel_notice_ns = 0
+    self._wheel_notice_kind = ""
+    self._wheel_notice_direction = 0
+    self._wheel_notice_status = ""
+    self._wheel_notice_set_kph = None
+    self._wheel_notice_until = 0.0
+    self._road_speed_status = {}
+
   def set_wheel_critical_icon(self, critical: bool):
     """Set the wheel icon to critical or normal state."""
     self._show_wheel_critical = critical
@@ -132,6 +160,7 @@ class HudRenderer(Widget):
 
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
+    self._update_wheel_notice()
     sm = ui_state.sm
     if not ui_state.received_since_started("carState"):
       self.is_cruise_set = False
@@ -142,6 +171,9 @@ class HudRenderer(Widget):
     car_state = sm['carState']
 
     set_speed = car_state.vCruiseCluster
+    stock_kph = self._road_speed_status.get("stock_kph")
+    if type(stock_kph) in (int, float) and math.isfinite(stock_kph) and 0 < stock_kph < SET_SPEED_NA:
+      set_speed = float(stock_kph)
     engaged = sm['selfdriveState'].enabled
     if (set_speed != self.set_speed and engaged) or (engaged and not self._engaged):
       self._set_speed_changed_time = rl.get_time()
@@ -171,6 +203,7 @@ class HudRenderer(Widget):
 
     self._draw_model_source(rect)
     self._draw_chestnut_telemetry(rect)
+    self._draw_wheel_notice(rect)
 
   def render_steering_wheel(self, rect: rl.Rectangle) -> None:
     """Draw the steering wheel centered at the bottom of rect, after render() has updated state."""
@@ -253,6 +286,86 @@ class HudRenderer(Widget):
     icon = self._txt_chestnut_green if ui_state.chestnut_state == ChestnutState.ACTIVE else self._txt_chestnut
     icon_pos = rl.Vector2(x + 2, y + total_height + 8)
     rl.draw_texture_ex(icon, icon_pos, 0.0, 0.72, rl.Color(255, 255, 255, 220))
+
+  def _update_wheel_notice(self) -> None:
+    """Remember one automatic or physical cruise step for a short HUD toast."""
+    now = rl.get_time()
+    if now < self._wheel_notice_poll:
+      return
+    self._wheel_notice_poll = now + 0.08
+    data = road.status(time.monotonic_ns())
+    self._road_speed_status = data
+
+    events = []
+    step_ns = data.get("step_ns")
+    step_direction = data.get("step_direction")
+    if type(step_ns) is int and step_ns > 0 and step_direction in (-1, 1):
+      events.append((step_ns, "auto", step_direction, data.get("step_kph"), data.get("step_state")))
+
+    wheel_ns = data.get("wheel_ns")
+    wheel_direction = data.get("wheel_direction")
+    if type(wheel_ns) is int and wheel_ns > 0 and wheel_direction in (-1, 1):
+      value = data.get("stock_kph")
+      if type(value) not in (int, float):
+        value = data.get("set_kph")
+      events.append((wheel_ns, "wheel", wheel_direction, value, data.get("wheel_status")))
+    if not events:
+      return
+
+    ns, kind, direction, value, status = max(events)
+    if ns > self._wheel_notice_ns:
+      self._wheel_notice_ns = ns
+      self._wheel_notice_kind = kind
+      self._wheel_notice_direction = direction
+      self._wheel_notice_set_kph = value
+      self._wheel_notice_status = status or "pending"
+      self._wheel_notice_until = now + STEP_NOTICE_PERSISTENCE
+    elif ns == self._wheel_notice_ns and now < self._wheel_notice_until:
+      self._wheel_notice_kind = kind
+      self._wheel_notice_direction = direction
+      if type(value) in (int, float):
+        self._wheel_notice_set_kph = value
+      if status:
+        self._wheel_notice_status = status
+
+  def _draw_wheel_notice(self, rect: rl.Rectangle) -> None:
+    """Show a brief +1/-1 km/h step and its stock-feedback state on the main HUD."""
+    now = rl.get_time()
+    if now >= self._wheel_notice_until or self._wheel_notice_direction not in (-1, 1):
+      return
+
+    total_height = 136
+    try:
+      sm = ui_state.sm
+      if sm.alive["chestnutGpuState"] and sm.valid["chestnutGpuState"] and sm.seen["chestnutGpuState"]:
+        gpu = sm["chestnutGpuState"]
+        if gpu.tempC > 0:
+          alerts = (gpu.tempC > 75, gpu.memoryTempC > 87, gpu.gpuUsagePercent > 70, gpu.fanSpeedRpm > 1500)
+          total_height = sum(68 if alert else 34 for alert in alerts)
+    except (AttributeError, KeyError, TypeError):
+      pass
+
+    x = int(rect.x + 16)
+    y = int(rect.y + max(6.0, (rect.height - total_height) / 2 - 112))
+    width, height = 224, 56
+    prefix = "自动" if self._wheel_notice_kind == "auto" else "滚轮"
+    direction_text = f"{prefix} {'+1' if self._wheel_notice_direction > 0 else '−1'} km/h"
+    if type(self._wheel_notice_set_kph) in (int, float):
+      direction_text += f"  {round(self._wheel_notice_set_kph)}"
+    status_text = STEP_STATUS_TEXT.get(self._wheel_notice_status, "等待原车确认")
+    if self._wheel_notice_status in STEP_STATUS_FAILED:
+      color = rl.Color(255, 75, 75, 255)
+    elif self._wheel_notice_status in STEP_STATUS_CONFIRMED:
+      color = rl.Color(70, 230, 120, 255)
+    elif self._wheel_notice_direction < 0:
+      color = rl.Color(255, 170, 60, 255)
+    else:
+      color = rl.Color(90, 200, 255, 255)
+
+    rl.draw_rectangle(x, y, width, height, rl.Color(0, 0, 0, 190))
+    rl.draw_text_ex(self._font_semi_bold, direction_text, rl.Vector2(x + 10, y + 4), 24, 0, color)
+    rl.draw_text_ex(self._font_medium, status_text, rl.Vector2(x + 10, y + 32), 15, 0,
+                    rl.Color(255, 255, 255, 235))
 
   def _draw_steering_wheel(self, rect: rl.Rectangle) -> None:
     # The wheel is the source of truth for engagement: green if and only if openpilot is engaged.

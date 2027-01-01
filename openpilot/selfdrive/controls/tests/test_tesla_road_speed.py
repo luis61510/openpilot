@@ -222,6 +222,14 @@ def test_confirmation_not_target():
   assert pcm_confirmation_step(True, 55, True, "other") == 120
 
 
+def test_legacy_sla_accepts_low_speed_limits():
+  sla = lp.TeslaSpeedLimitAssist()
+  with patch.object(sla, "_refresh_config"):
+    sla._mode = 1
+    sla.update(15., 80., 20. / 3.6, True, False)
+    assert sla.sync_ceiling_kph(20. / 3.6) == 20.
+
+
 def test_automatic_feedback_keeps_legacy_limit():
   sla = lp.TeslaSpeedLimitAssist()
   with patch.object(sla, "_refresh_config"):
