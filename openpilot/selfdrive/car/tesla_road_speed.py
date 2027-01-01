@@ -128,16 +128,18 @@ class RoadSpeed:
     self.automatic_setting = False
     if self.pending:
       sent, before, direction = self.pending
-      if self.can.tick_ns >= sent:
-        self.policy.manual = True
-        self.feedback_status = "manual"
-        self.pending = None
-      elif not active or not self.panda_ready or not self.can.metric or not road.recent(now, sent, 1.2):
+      # A matching wheel echo is our own command, not a driver takeover. Mask
+      # it while waiting for stock/cluster/cruise feedback to agree; never
+      # retransmit a pending step.
+      if self.can.tick_ns >= sent and self.can.direction == direction:
+        self.policy.wheel_seen = max(self.policy.wheel_seen, self.can.tick_ns)
+      if not active or not self.panda_ready or not self.can.metric or not road.recent(now, sent, 1.2):
         self.feedback_status = "timeout" if not road.recent(now, sent, 1.2) else "interrupted"
         self.sync_fault = True
         self.pending = None
       elif self.can.units_ns > sent and road.recent(now, self.can.units_ns, .25):
-        # Raw and processed setpoints may arrive in separate cycles. Never retransmit a pending step.
+        # Raw and processed setpoints may arrive in separate cycles. A wheel
+        # echo alone is insufficient acknowledgement.
         expected = before + direction
         cruise = cs.cruiseState.speed * 3.6
         setting = round(cs.vCruise) if 0 < cs.vCruise <= 200 else None
@@ -148,6 +150,8 @@ class RoadSpeed:
           self.feedback_status = "mismatch"
           self.pending = None
         elif setting == expected and stock == expected and abs(cruise - expected) < .1:
+          if self.can.tick_ns >= sent and self.can.direction == direction:
+            self.policy.wheel_seen = max(self.policy.wheel_seen, self.can.tick_ns)
           self.policy.acknowledge_setting(expected, direction)
           self.feedback_ns = now
           self.feedback_status = "recovered" if self.feedback_status == "partial" else "ok"
@@ -169,8 +173,6 @@ class RoadSpeed:
     self.active = active and row["set_kph"] is not None
     if self.active or cfg["mode"] == 0 or (not engaged and healthy):
       self.cap = float(row["target"] or 0.)
-    self.automatic_setting = (self.active and not self.policy.manual and
-                              (self.pending is not None or road.recent(now, self.feedback_ns, .2)))
     # Driver holds suppress automation except a confirmed overshoot. Only
     # correct the excess, never chase a lower planner or preview target.
     ceiling = row["effective_limit"]
@@ -209,6 +211,14 @@ class RoadSpeed:
         reason = "braking" if not self._raise_allowed(cc) else "setpoint"
       elif row["target"] == cfg["maximum"] and (row["effective_limit"] or 0) > cfg["maximum"]:
         reason = "maximum"
+    # Keep the confirmed road target visible to the planner for the whole
+    # upward synchronization, including the neutral-wheel interval between
+    # 1 km/h steps. Otherwise the lagging stock setpoint blocks the next step.
+    self.automatic_setting = (
+      self.active and self.sync and self.panda_ready and not self.sync_fault and
+      not self.policy.manual and row["target"] is not None and row["set_kph"] is not None and
+      row["target"] > row["set_kph"] and sync_state in ("ready", "pending", "neutral")
+    ) or (self.active and not self.policy.manual and self.pending is not None)
     self.row = dict(row, correction=bool(correction), cfg=cfg, sync_state=sync_state, planner_limit=self.planner_limit, feedback_status=self.feedback_status,
                     stock_kph=stock, plan_kph=self.plan_target, reason=reason,
                     preview_shortfall_m=round(road.preview_shortfall_m(row), 1) if self.active else 0.,

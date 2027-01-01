@@ -72,6 +72,46 @@ class TestRoadControl(unittest.TestCase):
     self.assertEqual(self.ctrl.row["state"], "blocked")
     self.assertEqual(self.ctrl.cap, 51.)  # first step acknowledged, second timed out
 
+  def test_auto_sync_steps_and_recomputes_on_road_limit_changes(self):
+    self.cfg.update(source=3, offset=10, maximum=130, mode=2, sync=True)
+    speed = 50
+    queued = 0
+    steps = []
+    # Limit + offset: 50+10=60, 70+10=80, 40+10=50. Every transition must
+    # use single +1/-1 wheel steps, including the matching own-wheel echo.
+    for limit, expected in ((50, 60), (70, 80), (40, 50)):
+      for _ in range(800):
+        tick = 63 if queued < 0 else queued
+        if queued:
+          speed += queued
+          queued = 0
+        cap, ticks = self.tick(limit, speed, tick)
+        if ticks:
+          self.assertIn(ticks, ([1], [63]))
+          queued = 1 if ticks == [1] else -1
+          steps.append(queued)
+          if expected > speed:
+            self.assertTrue(self.ctrl.automatic_setting)
+        if cap == expected and speed == expected and self.ctrl.pending is None:
+          break
+      else:
+        self.fail(f"did not reach {limit}+10={expected} from {speed}")
+      self.assertFalse(self.ctrl.policy.manual)
+      self.assertFalse(self.ctrl.sync_fault)
+      self.assertIsNone(self.ctrl.pending)
+    self.assertEqual(steps.count(1), 30)
+    self.assertEqual(steps.count(-1), 30)
+
+  def test_maximum_clamps_offset_target(self):
+    self.cfg.update(source=3, offset=10, maximum=55)
+    for _ in range(15):
+      cap, _ = self.tick(50, 40)
+    self.assertEqual(cap, 55.)
+    self.assertEqual(self.ctrl.row["effective_limit"], 55)
+    self.assertEqual(self.ctrl.row["target"], 55)
+    self.assertEqual(self.ctrl.row["limit"], 50)
+    self.assertEqual(self.ctrl.row["offset"], 10)
+
   def test_timeout_and_late_feedback_preserve_lower_caps(self):
     for i in range(20):
       cap, ticks = self.tick(40, 80)

@@ -49,6 +49,12 @@ AGGRESSIVE_ACCEL_BOOST = 0.25  # m/s^2
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 
 
+def road_speed_ceiling_from_candidates(ceilings):
+  """Lowest available independent ceiling; unavailable sources do not veto a raise."""
+  valid = [float(v) for v in ceilings if np.isfinite(v) and 0. < v < 10000.]
+  return min(130., *valid) if valid else 0.
+
+
 def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, gas_coast=False, coast_profile=None,
                      *, ahead_m=0., road_cap=0., continuing_preview=False):
   j_cruise = np.interp(v_ego, J_CRUISE_BP, J_CRUISE_VALS)
@@ -219,15 +225,34 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
           self.road_cap = cap * CV.KPH_TO_MS
           ahead_m = getattr(sm["carStateSP"], "roadSpeedAheadDistance", 0.)
       if self.road_cap > 0:
-        # One final ceiling for the cruise law and published plan. Independent
-        # limits can tighten it, but must never authorize raising the setpoint.
-        v_cruise = min(legacy_target, v_cruise_driver, self.road_cap)
+        # While the Tesla wheel-sync policy is applying a confirmed road
+        # target, the stock cruise setting may lag behind by a step. Use the
+        # verified target as the cruise-law goal only for that upward sync;
+        # its MPC, curve, lead and braking constraints remain independent.
+        road_sync_active = fresh and getattr(sm["carStateSP"], "roadSpeedSyncActive", False)
+        if road_sync_active and not long_control_off and not sm["controlsState"].forceDecel and not sm["carState"].gasPressed:
+          v_cruise = min(self.road_cap, V_CRUISE_MAX)
+        else:
+          v_cruise = min(legacy_target, v_cruise_driver, self.road_cap)
         self.road_effective_target = v_cruise
         if fresh and not sm["controlsState"].forceDecel and not sm["carState"].gasPressed:
-          ceilings = (self.tesla_sla.sync_ceiling_kph(_sla_lim_ms), self.sla.output_v_target * CV.MS_TO_KPH,
-                      self.scc.vision.output_v_target * CV.MS_TO_KPH, self.scc.map.output_v_target * CV.MS_TO_KPH)
-          if all(0. < v < 10000. for v in ceilings):
-            self.road_speed_ceiling_kph = min(130., *ceilings)
+          # The road-speed controller's confirmed offset is authoritative only
+          # for ceilings that still describe the same raw sign. Never raise an
+          # unrelated lower SCC, vision or map target.
+          verified_kph = getattr(sm["carStateSP"], "roadSpeedVerifiedSignKph", 0.) if verified else 0.
+          offset_kph = max(0., min(10., self.road_cap * CV.MS_TO_KPH - verified_kph)) if (
+            20. <= verified_kph <= 130. and verified_kph <= self.road_cap * CV.MS_TO_KPH <= verified_kph + 10.001) else 0.
+
+          def apply_confirmed_road_offset(limit_kph):
+            if offset_kph > 0. and abs(limit_kph - verified_kph) <= 1.0:
+              return limit_kph + offset_kph
+            return limit_kph
+
+          ceilings = (apply_confirmed_road_offset(self.tesla_sla.sync_ceiling_kph(_sla_lim_ms)),
+                      apply_confirmed_road_offset(self.sla.output_v_target * CV.MS_TO_KPH),
+                      apply_confirmed_road_offset(self.scc.vision.output_v_target * CV.MS_TO_KPH),
+                      apply_confirmed_road_offset(self.scc.map.output_v_target * CV.MS_TO_KPH))
+          self.road_speed_ceiling_kph = road_speed_ceiling_from_candidates(ceilings)
 
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:

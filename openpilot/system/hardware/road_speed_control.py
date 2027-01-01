@@ -395,7 +395,10 @@ class SpeedPolicy:
     else:
       self.preview = self.preview_limit = self.preview_margin = None
     offset = max(0, min(MAX_OFFSET_KPH, int(cfg.get("offset", 0))))
-    effective_target = min(130, target + offset) if target else None
+    # The offset raises or lowers the road limit, but the configured ceiling
+    # remains the final cap. Keep one effective target for both the planner
+    # and the wheel-sync controller so they cannot disagree by one step.
+    effective_target = min(130, cfg["maximum"], target + offset) if target else None
     row = {"ns": now, "effective_limit": effective_target, "preview_ready": False, "initial_margin_m": self.preview_margin, "car": car, "map": mapped, "ahead": ahead, "distance": distance, "source": origin,
            "limit": target, "offset": offset, "set_kph": setting, "speed_kph": round(speed*3.6, 1), "conflict": conflict, "wheel": wheel}
 
@@ -434,9 +437,11 @@ class SpeedPolicy:
       self.manual = cfg["manual"] and wheel != "resume"
       # A physical scroll can always lower the plan. A higher setting needs a
       # fresh, independently confirmed ceiling, even during a manual hold.
+      # Compare with the value captured before this sample: last_set may have
+      # been advanced already by the feedback path.
       previous = self.current
       self.current = min(previous, setting)
-      if (self.manual and not self.tracked and car and wheel == "matched" and self.last_set is not None and setting > self.last_set
+      if (self.manual and not self.tracked and car and wheel == "matched" and setting > previous
           and effective_target and not conflict and not self.preview and cfg["mode"] == 2):
         if self.confirmed_limit is not None and setting > previous:
           self.current = max(self.current, min(setting, self.confirmed_limit, effective_target, cfg["maximum"]))
@@ -497,11 +502,14 @@ class SpeedPolicy:
         # A confirmed scroll before the first stable sign can still select a
         # lower manual speed. Never replay that request against a later sign.
         self.manual_request = None
-        if setting >= effective_target:
+        if setting == effective_target:
           self.manual = False
           self.manual_token = None
-        elif setting > self.current:
-          self.current = max(self.current, min(setting, cfg["maximum"]))
+        elif setting > self.current and setting < effective_target:
+          # Manual moves may approach the verified ceiling, but must never
+          # raise the policy target above it. Overshoots stay manual so the
+          # wheel-sync controller can correct them one step at a time.
+          self.current = max(self.current, min(setting, effective_target, cfg["maximum"]))
       if self.manual:
         return result("manual")
     proposed = min(effective_target, cfg["maximum"]) if effective_target > self.current else effective_target
@@ -547,14 +555,19 @@ def sample(sm, gps, now, can, policy, cfg, *, live=None, sync_pending=False):
   ahead = limit(snapshot.ahead * 3.6)
   distance = round(snapshot.distance, 1) if ahead else None
   token = confirmation.get("token") if recent(now, confirmation.get("ns"), 2.) else None
-  cluster = getattr(cs, "vCruiseCluster", 0.)
-  wheel = policy.observe_wheel(now, can, round(cluster) if active and 0 < cluster <= 200 else None)
+  # DI_state mux 2 is the stock instrument-cluster setpoint. Prefer its fresh
+  # value for matching physical scroll feedback; CarState.vCruiseCluster is
+  # not populated on every Tesla build.
+  cluster = can.stock_setting if can.metric and recent(now, can.units_ns, .25) else None
+  wheel = policy.observe_wheel(now, can, cluster if active and cluster is not None and 0 < cluster <= 200 else None)
   row = policy.step(now, cfg, can.value(now) if valid else None, mapped, speed, setting, ahead, distance, token,
                    car_ns=can.limit_ns, map_ns=sm.logMonoTime["liveMapDataSP"], wheel=wheel, preview_confirmed=snapshot.confirmed,
                    sync_pending=sync_pending, map_status=snapshot.status)
   if wheel:
     policy.last_feedback, policy.feedback_ns = wheel, now
   row["wheel_status"] = policy.last_feedback if recent(now, policy.feedback_ns, 2.) else None
+  row["wheel_ns"] = can.tick_ns if recent(now, can.tick_ns, 1.5) else 0
+  row["wheel_direction"] = can.direction if row["wheel_ns"] else 0
   row.update(raw_distance=round(sm["liveMapDataSP"].speedLimitAheadDistance, 1) if ahead else None,
              map_status=snapshot.status, preview_confirmed=snapshot.confirmed,
              map_age_ms=round((now - sm.logMonoTime["liveMapDataSP"]) / 1e6) if recent(now, sm.logMonoTime["liveMapDataSP"], 60.) else None,

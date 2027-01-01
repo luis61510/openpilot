@@ -5,7 +5,7 @@ from openpilot.selfdrive.controls.tests.test_tesla_lead_launch_planner import Su
 from openpilot.system.hardware.tests import test_road_speed_control as inputs
 
 
-def simulate(mode, model_a=1.5, driver=80, legacy=False, veto=None, manual_test=False):
+def simulate(mode, model_a=1.5, driver=80, legacy=False, veto=None, manual_test=False, road_limit=40, automatic_sync=False):
   source = inputs.TestRoadControl()
   source.setUp()
   source.cfg.update(sync=False, mode=mode)
@@ -13,7 +13,7 @@ def simulate(mode, model_a=1.5, driver=80, legacy=False, veto=None, manual_test=
     source.cfg.update(source=3, offset=10, maximum=130)
     planner_caps = []
     for _ in range(20):
-      source.tick(40, 50)
+      source.tick(road_limit, 50)
   cp = structs.CarParams(brand="tesla", openpilotLongitudinalControl=True, longitudinalActuatorDelay=.2)
   planner = lp.LongitudinalPlanner(cp, custom.CarParamsSP.new_message(), init_v=15.)
   sm = Sub()
@@ -46,14 +46,25 @@ def simulate(mode, model_a=1.5, driver=80, legacy=False, veto=None, manual_test=
     if i % 2 == 0:
       source.cs.vEgo = v
       if manual_test:
-        setting = min(driver, 55 + i // 2 * 5)
+        if automatic_sync:
+          setting = driver
+        else:
+          setting = min(driver, 55 + i // 2 * 5)
         cs.vCruise = cs.vCruiseCluster = setting
-        cap, ticks = source.tick(40, setting, int(i < 16))
-        assert cap == 50
+        if automatic_sync:
+          # Isolate planner integration: the policy target is already
+          # confirmed while the stock cluster setting is still lagging.
+          cap, ticks = road_limit + 10, []
+        else:
+          cap, ticks = source.tick(road_limit, setting, int(i < 16))
+        assert cap == road_limit + 10
       else:
         cap, ticks = source.tick(40 if i < 80 else 80, speed=driver)
       assert not ticks
       sm["carStateSP"].roadSpeedCapKph = cap
+      sm["carStateSP"].roadSpeedSyncActive = automatic_sync
+      if manual_test:
+        sm["carStateSP"].roadSpeedVerifiedSignKph = road_limit
     now = source.now + i % 2 * 50_000_000
     sm.logMonoTime = dict.fromkeys(SERVICES, now)
     cs.vEgo, cs.aEgo = v, a
@@ -75,13 +86,20 @@ def simulate(mode, model_a=1.5, driver=80, legacy=False, veto=None, manual_test=
     a = .8 * a + .2 * trace[-1]
     v = max(0., v + a * .05)
   if manual_test:
-    assert max(planner_caps) <= 50.0001
-    assert abs(max(planner_caps) - 50.) < .01
+    assert max(planner_caps) <= road_limit + 10.0001
+    assert abs(max(planner_caps) - (road_limit + 10.)) < .01
   return trace
 
 
 def test_manual_40_plus_10_without_p4():
   simulate(2, driver=90, manual_test=True)
+
+
+def test_auto_sync_raises_planner_goal_above_lagging_driver_setting():
+  # A confirmed 50+10 target must remain the planner goal while Tesla wheel
+  # synchronization is still stepping up from a lagging 40 km/h cluster value.
+  trace = simulate(2, driver=40, manual_test=True, road_limit=50, automatic_sync=True)
+  assert max(trace) > .3
 
 
 def test_down_and_up():
@@ -291,3 +309,12 @@ def test_ramp_rejection_without_p4():
 def test_planner_wheel_vetoes():
   for veto in ("model", "red", "collision", "lead", "second"):
     simulate(2, veto=veto)
+
+
+def test_road_speed_ceiling_ignores_unavailable_sources_but_keeps_lower_valid_limit():
+  # One unavailable independent source must not cancel an otherwise verified
+  # road ceiling; any available lower curve/lead limit still wins.
+  assert lp.road_speed_ceiling_from_candidates((70., 0., 80., 0.)) == 70.
+  assert lp.road_speed_ceiling_from_candidates((70., 45., 0., 80.)) == 45.
+  assert lp.road_speed_ceiling_from_candidates((0., float("nan"), float("inf"), -1.)) == 0.
+  assert lp.road_speed_ceiling_from_candidates((140., 0., 150.)) == 130.
