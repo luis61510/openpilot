@@ -19,15 +19,19 @@ def test_manual_never_bypasses_reductions():
   t.tick(80, 80)
   for i in range(40):
     cap, _ = t.tick(80, 94, int(i == 0))
-    assert cap <= 90
+    assert cap == 94
   for i in range(25):
     cap, _ = t.tick(60, 94)
   assert cap == 70
-  for limit in (0, 60, 40):
+  # A lost sign and a same-ceiling reacquisition must not pull a manual
+  # setting back; only an actually new lower limit does.
+  for limit in (0, 60):
     for i in range(15):
       cap, ticks = t.tick(limit, 95, int(i == 0))
-      assert cap <= 70 and 1 not in ticks
-  assert cap == 50
+      assert cap == 95 and 1 not in ticks
+  for i in range(15):
+    cap, ticks = t.tick(40, 95, int(i == 0))
+  assert cap == 50 and 1 not in ticks
 
 
 def test_lower_manual_setting_survives_new_sign_and_lost_data():
@@ -84,11 +88,11 @@ def test_display_only_and_old_settings(tmp_path):
     assert road.config() == dict(road.DEFAULTS, enabled=True, mode=2, source=0, sync=False, maximum=80, offset=0)
 
 
-@pytest.mark.parametrize("next_sign,expected", [(80, 70), (100, 60), (0, 60)])
-def test_early_manual_scroll_needs_same_confirmed_sign(next_sign, expected):
+@pytest.mark.parametrize("next_sign,expected", [(80, 70), (100, 70), (0, 70)])
+def test_early_manual_increase_is_kept(next_sign, expected):
   t = control()
   t.tick(80, 60)
-  assert t.tick(80, 70, 1)[0] == 60
+  assert t.tick(80, 70, 1)[0] == 70
   for _ in range(15):
     cap, ticks = t.tick(next_sign, 70)
     assert not ticks
@@ -156,8 +160,14 @@ def test_loss_during_raise_preserves_only_acknowledged_steps():
 
 @pytest.mark.parametrize("source", (2, 3))
 def test_preview_independent_of_current_source_but_requires_match(source):
-  for mapped, enabled, confirmed, expected in ((120, True, True, 70), (100, True, True, 120),
-                                               (120, False, True, 120), (120, True, False, 120)):
+  cases = (
+    (120, True, True, 70, 70),
+    (100, True, True, 120, 130),
+    (120, False, True, 130, 130),
+    (120, True, False, 120, 120),
+  )
+  for mapped, enabled, confirmed, expected_both, expected_car in cases:
+    expected = expected_both if source == 2 else expected_car
     policy = road.SpeedPolicy()
     cfg = dict(road.DEFAULTS, enabled=True, source=source, ahead=enabled, offset=10)
     for i in range(12):

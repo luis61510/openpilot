@@ -67,6 +67,15 @@ class TestSpeedPolicy(unittest.TestCase):
     self.assertEqual(self.tick(setting=45, confirm=paused["token"])["state"], "stable")
     self.assertEqual(self.tick(setting=45, n=6)["state"], "waiting")
 
+  def test_manual_increase_updates_target_both_ways(self):
+    self.cfg.update(mode=2, source=0, maximum=130, offset=0)
+    self.target = r.SpeedPolicy()
+    for _ in range(6):
+      self.tick(car=80, mapped=80, setting=80)
+    row = self.tick(car=80, mapped=80, setting=85, wheel="matched")
+    self.assertEqual(row["state"], "manual")
+    self.assertEqual(row["target"], 85)
+
   def test_approach(self):
     self.assertEqual(self.tick(setting=80, ahead=40, distance=200)["target"], 80)
     self.assertEqual(self.tick(setting=80, n=4, ahead=40, distance=90)["target"], 40)
@@ -241,7 +250,7 @@ class TestSpeedPolicy(unittest.TestCase):
     self.assertEqual(r.DEFAULTS["maximum"], 120)
     self.assertEqual(r.DEFAULTS["offset"], 0)
 
-    # Default Scheme A config: car-only source ignores differing map, auto-raises on engage with +5/+10 offset up to 120
+    # Default Scheme A config: car-only source ignores differing map, auto-raises on engage with +5/+10 offset
     self.cfg = dict(r.DEFAULTS, enabled=True, offset=5)
     self.target = r.SpeedPolicy()
     row = self.tick(car=80, mapped=40, setting=50, n=6)

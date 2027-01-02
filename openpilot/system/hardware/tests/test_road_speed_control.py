@@ -116,6 +116,30 @@ class TestRoadControl(unittest.TestCase):
     self.assertEqual(steps.count(1), 30)
     self.assertEqual(steps.count(-1), 30)
 
+  def test_auto_sync_applies_offset_above_default_road_ceiling(self):
+    self.cfg.update(source=3, offset=10, maximum=120, mode=2, sync=True)
+    speed = 120
+    queued = 0
+    steps = []
+    for _ in range(800):
+      tick = 63 if queued < 0 else queued
+      if queued:
+        speed += queued
+        queued = 0
+      cap, ticks = self.tick(120, speed, tick)
+      if ticks:
+        self.assertIn(ticks, ([1], [63]))
+        queued = 1 if ticks == [1] else -1
+        steps.append(queued)
+      if cap == 130 and speed == 130 and self.ctrl.pending is None:
+        break
+    else:
+      self.fail(f"did not raise a 120 km/h road with +10 offset to 130 (at {speed})")
+    self.assertEqual(130., cap)
+    self.assertEqual(steps.count(1), 10)
+    self.assertFalse(self.ctrl.policy.manual)
+    self.assertFalse(self.ctrl.sync_fault)
+
   def test_auto_sync_starts_below_30_and_follows_low_limits(self):
     self.cfg.update(source=3, offset=0, maximum=130, mode=2, sync=True)
     speed = 28
@@ -163,14 +187,16 @@ class TestRoadControl(unittest.TestCase):
     self.assertGreater(row["step_ns"], 0)
     self.assertTrue(self.ctrl.automatic_setting)
 
-  def test_maximum_clamps_offset_target(self):
+  def test_maximum_caps_base_limit_before_offset(self):
     self.cfg.update(source=3, offset=10, maximum=55)
     for _ in range(15):
-      cap, _ = self.tick(50, 40)
-    self.assertEqual(cap, 55.)
-    self.assertEqual(self.ctrl.row["effective_limit"], 55)
-    self.assertEqual(self.ctrl.row["target"], 55)
-    self.assertEqual(self.ctrl.row["limit"], 50)
+      cap, _ = self.tick(70, 40)
+    # A 70 km/h sign is capped at the 55 km/h road-limit ceiling, then the
+    # requested +10 offset is applied, yielding 65 rather than 55.
+    self.assertEqual(cap, 65.)
+    self.assertEqual(self.ctrl.row["effective_limit"], 65)
+    self.assertEqual(self.ctrl.row["target"], 65)
+    self.assertEqual(self.ctrl.row["limit"], 70)
     self.assertEqual(self.ctrl.row["offset"], 10)
 
   def test_timeout_and_late_feedback_preserve_lower_caps(self):
@@ -178,23 +204,24 @@ class TestRoadControl(unittest.TestCase):
       cap, ticks = self.tick(40, 80)
       self.assertEqual(ticks, [63] if i == 5 else [])
     self.assertTrue(self.ctrl.sync_fault)
-    self.assertEqual(self.tick(40, 79), (40., []))
+    # Auto is disabled, but the driver's new stock setpoint still mirrors to C4.
+    self.assertEqual(self.tick(40, 79), (79., []))
     for _ in range(8):
       cap, ticks = self.tick(30, 79)
       self.assertFalse(ticks)
     self.assertEqual(cap, 30.)
     for _ in range(15):
       self.assertEqual(self.tick(70, 79), (30., []))
-    self.assertEqual(self.tick(70, 78, 63), (30., []))
+    self.assertEqual(self.tick(70, 78, 63), (78., []))
     self.assertEqual(self.ctrl.row["state"], "manual")
     self.cc.enabled = False
     self.tick()
     self.assertFalse(self.ctrl.sync_fault)
 
-  def test_wrong_direction_feedback_cannot_lift_limit(self):
+  def test_wrong_direction_feedback_stops_auto_but_mirrors_stock(self):
     for _ in range(6):
       self.tick(40, 80)
-    self.assertEqual(self.tick(40, 81), (40., []))
+    self.assertEqual(self.tick(40, 81), (81., []))
     self.assertTrue(self.ctrl.sync_fault)
 
   def test_down_and_manual(self):
@@ -202,7 +229,7 @@ class TestRoadControl(unittest.TestCase):
     for _ in range(5):
       self.tick(40)
     self.assertEqual(self.tick(40), (40, [63]))
-    self.assertEqual(self.tick(40, 51, 1), (40, []))
+    self.assertEqual(self.tick(40, 51, 1), (51, []))
     self.assertEqual(self.ctrl.row["state"], "manual")
 
   def test_confirm(self):
@@ -321,7 +348,7 @@ class TestRoadControl(unittest.TestCase):
       self.tick(limit=0 if latch == "lost" else 80, speed=51, lateral=latch == "lateral")
       self.assertTrue(self.ctrl.policy.manual)
     for _ in range(20):
-      self.assertEqual(self.tick(speed=51), (50., []))
+      self.assertEqual(self.tick(speed=51), (51., []))
     self.assertEqual(self.ctrl.row["state"], "manual")
 
   def test_split_feedback_recovers_without_retry(self):
@@ -364,30 +391,18 @@ class TestRoadControl(unittest.TestCase):
     set_level.assert_not_called()
     params.put.assert_not_called()
 
-  def test_manual_ceiling_without_p4(self):
+  def test_manual_increase_without_p4_follows_car(self):
     self.cfg.update(source=3, maximum=130, offset=10)
     for _ in range(20):
       self.tick(40, 50)
     for speed in range(55, 91, 5):
-      self.assertEqual(self.tick(40, speed, 1), (50, []))
-    for _ in range(5):
-      self.assertEqual(self.tick(40, 90), (50, []))
-    speed = 90
-    for _ in range(230):
-      cap, ticks = self.tick(40, speed)
-      self.assertEqual(cap, 50.)
-      if ticks:
-        self.assertEqual(ticks, [63])
-        speed -= 1
-      self.assertGreaterEqual(speed, 50)
-    self.assertEqual(speed, 50)
-    for _ in range(20):
-      self.assertEqual(self.tick(40, 45, 63), (45., []))
+      self.assertEqual(self.tick(40, speed, 1), (speed, []))
+    self.assertTrue(self.ctrl.policy.manual)
 
-  def test_manual_ceiling_unknown_panda_without_p4(self):
+  def test_manual_increase_unknown_panda_without_p4_follows_car(self):
     self.cfg.update(source=3, maximum=130, offset=10)
     self.sm['pandaStates'][0].teslaCapabilitiesKnown = False
     for i in range(40):
       self.tick(40, 50)
     for i in range(40):
-      self.assertEqual(self.tick(40, 90, int(i == 0)), (50., []))
+      self.assertEqual(self.tick(40, 90, int(i == 0)), (90., []))

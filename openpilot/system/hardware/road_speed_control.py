@@ -266,6 +266,7 @@ class SpeedPolicy:
     self.feedback_ns = 0
     self.before_raise = None
     self.matched_ns = 0
+    self.auto_target = None
     self.preview = self.preview_limit = self.preview_margin = None
     self.reset_confirmation()
 
@@ -408,10 +409,13 @@ class SpeedPolicy:
     else:
       self.preview = self.preview_limit = self.preview_margin = None
     offset = max(0, min(MAX_OFFSET_KPH, int(cfg.get("offset", 0))))
-    # The offset raises or lowers the road limit, but the configured ceiling
-    # remains the final cap. Keep one effective target for both the planner
-    # and the wheel-sync controller so they cannot disagree by one step.
-    effective_target = min(130, cfg["maximum"], target + offset) if target else None
+    # "maximum" caps the road-limit input; the requested offset is applied
+    # afterwards and the hard 130 km/h cap remains final. This keeps the
+    # driver's configured offset visible on a 120 km/h road even though the
+    # default road-limit ceiling is 120.
+    base_target = min(target, cfg["maximum"]) if target else None
+    effective_target = min(130, base_target + offset) if base_target else None
+    prior_auto_target = self.auto_target
     row = {"ns": now, "effective_limit": effective_target, "preview_ready": False, "initial_margin_m": self.preview_margin, "car": car, "map": mapped, "ahead": ahead, "distance": distance, "source": origin,
            "limit": target, "offset": offset, "set_kph": setting, "speed_kph": round(speed*3.6, 1), "conflict": conflict, "wheel": wheel}
 
@@ -430,6 +434,7 @@ class SpeedPolicy:
       self.current = self.last_set = self.before_raise = None
       self.manual = False
       self.confirmed_limit = self.manual_token = self.manual_request = None
+      self.auto_target = None
       self.reset_confirmation()
       return result("off" if not cfg["enabled"] else "display")
     if setting is None:
@@ -448,16 +453,21 @@ class SpeedPolicy:
       if not effective_target or effective_target >= self.current:
         self.reset_confirmation()
       self.manual = cfg["manual"] and wheel != "resume"
-      # A physical scroll can always lower the plan. A higher setting needs a
-      # fresh, independently confirmed ceiling, even during a manual hold.
+      # The driver's scroll is the active setpoint now. Follow it in both
+      # directions so the C4 target and the car's MAX display stay in sync;
+      # auto increasing remains paused while manual priority is active.
       # Compare with the value captured before this sample: last_set may have
       # been advanced already by the feedback path.
       previous = self.current
-      self.current = min(previous, setting)
+      # Follow the actual stock setpoint change in both directions. A
+      # "matched" wheel echo only confirms an event that already happened; it
+      # must not overwrite a later road-limit reduction.
+      if changed:
+        self.current = setting
       if (self.manual and not self.tracked and car and wheel == "matched" and setting > previous
           and effective_target and not conflict and not self.preview and cfg["mode"] == 2):
         if self.confirmed_limit is not None and setting > previous:
-          self.current = max(self.current, min(setting, self.confirmed_limit, effective_target, cfg["maximum"]))
+          self.current = max(self.current, min(setting, self.confirmed_limit, effective_target))
         self.manual_request = (effective_target, origin)
     self.last_set = setting
     if self.manual and (not cfg["manual"] or (self.manual_token and self.manual_token == confirm)):
@@ -508,8 +518,13 @@ class SpeedPolicy:
       return result("conflict" if conflict else "blocked")
     if not conflict and not self.preview and ((downward and effective_target <= self.current) or persistent):
       self.confirmed_limit = effective_target
+      self.auto_target = effective_target
     if self.manual:
-      if downward and effective_target < self.current:
+      # Follow a genuine road-limit reduction even while the driver holds the
+      # wheel, but never pull a manual increase back down just because the
+      # current road target is lower than the new driver setting.
+      if (downward and effective_target < self.current and prior_auto_target is not None
+          and prior_auto_target != effective_target):
         self.current = effective_target
       if persistent and self.manual_request is not None:
         # A confirmed scroll before the first stable sign can still select a
@@ -519,13 +534,12 @@ class SpeedPolicy:
           self.manual = False
           self.manual_token = None
         elif setting > self.current and setting < effective_target:
-          # Manual moves may approach the verified ceiling, but must never
-          # raise the policy target above it. Overshoots stay manual so the
-          # wheel-sync controller can correct them one step at a time.
-          self.current = max(self.current, min(setting, effective_target, cfg["maximum"]))
+          # A manual request below the verified ceiling may be adopted; it
+          # still never starts an automatic raise while manual priority holds.
+          self.current = max(self.current, min(setting, effective_target))
       if self.manual:
         return result("manual")
-    proposed = min(effective_target, cfg["maximum"]) if effective_target > self.current else effective_target
+    proposed = effective_target
     row["proposed"] = proposed
     if effective_target > self.current and (cfg["mode"] == 1 or proposed < self.current or self.preview):
       return result("blocked")

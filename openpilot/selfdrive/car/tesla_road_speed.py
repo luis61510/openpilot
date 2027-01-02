@@ -175,14 +175,13 @@ class RoadSpeed:
           self.step_state = "partial"
           self.policy.last_set = setting
 
-    # A missing or inconsistent acknowledgement is not a driver override.
-    # Keep lower caps and accept new reductions until the next engagement.
+    # A missing or inconsistent acknowledgement disables automatic raising
+    # only. The driver can still change the stock setpoint and C4 mirrors it.
     effective = cfg
     if self.sync_fault and cfg["mode"] != 0:
+      # A wheel-sync fault disables automatic raising only. The driver can
+      # still scroll the car setpoint up or down, and C4 must mirror that.
       effective = dict(cfg, mode=1, sync=False)
-      if active and 0 < cs.vCruise <= 200 and self.policy.current is not None:
-        self.policy.last_set = round(cs.vCruise)
-        self.policy.current = min(self.policy.current, self.policy.last_set)
     row = road.sample(self.maps, self.gps, now, self.can, self.policy, effective, live=(cs, healthy, active, confirm),
                       sync_pending=self.pending is not None)
     self.active = active and row["set_kph"] is not None
@@ -224,7 +223,7 @@ class RoadSpeed:
         reason = "manual"
       elif row["target"] > row["set_kph"]:
         reason = "braking" if not self._raise_allowed(cc) else "setpoint"
-      elif row["target"] == cfg["maximum"] and (row["limit"] or 0) + row.get("offset", 0) > cfg["maximum"]:
+      elif (row["limit"] or 0) > cfg["maximum"]:
         reason = "maximum"
     # Keep the confirmed road target visible to the planner for the whole
     # upward synchronization, including the neutral-wheel interval between
@@ -291,7 +290,7 @@ class RoadSpeed:
       return
     if direction > 0 and now - self.last_tx < road.UP_INTERVAL_NS[row["cfg"].get("style", 1)]:
       return
-    if direction > 0 and (not row["car"] or self.planner_limit < current + 1 or row["cfg"]["mode"] < 2 or target > row["cfg"]["maximum"] or
+    if direction > 0 and (not row["car"] or self.planner_limit < current + 1 or row["cfg"]["mode"] < 2 or
                           self.policy.before_raise is None or not self._raise_allowed(cc)):
       return
     data = bytearray(can.template)

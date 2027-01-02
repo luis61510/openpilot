@@ -57,7 +57,9 @@ def simulate(mode, model_a=1.5, driver=80, legacy=False, veto=None, manual_test=
           cap, ticks = road_limit + 10, []
         else:
           cap, ticks = source.tick(road_limit, setting, int(i < 16))
-        assert cap == road_limit + 10
+          assert cap == setting
+        if automatic_sync:
+          assert cap == road_limit + 10
       else:
         cap, ticks = source.tick(40 if i < 80 else 80, speed=driver)
       assert not ticks
@@ -86,12 +88,15 @@ def simulate(mode, model_a=1.5, driver=80, legacy=False, veto=None, manual_test=
     a = .8 * a + .2 * trace[-1]
     v = max(0., v + a * .05)
   if manual_test:
-    assert max(planner_caps) <= road_limit + 10.0001
-    assert abs(max(planner_caps) - (road_limit + 10.)) < .01
+    expected = road_limit + 10. if automatic_sync else driver
+    assert max(planner_caps) <= expected + .0001
+    assert abs(max(planner_caps) - expected) < .01
   return trace
 
 
-def test_manual_40_plus_10_without_p4():
+def test_manual_increase_reaches_planner_without_p4():
+  # C4 target follows a driver scroll-up; the planner must not hold the old
+  # road target while automatic sync is paused.
   simulate(2, driver=90, manual_test=True)
 
 

@@ -40,9 +40,9 @@ class RoadSpeedLayout(NavScroller):
     self.verify = BigToggle("自动增速确认", toggle_callback=lambda on: self.save("mode", 3 if on else 2),
                             description="开启后，提速需要确认。\n仅在两种升降速模式间切换。")
     self.sync = toggle("sync", "原车巡航同步", "需要车辆总线和匹配的 Panda 固件。停车开启，下一行程生效。可能上调原车设定速度。")
-    self.ceiling = BigButton("提速上限", description="点击以 5 km/h 递增，130 后回到 30。\n只限制提速。")
+    self.ceiling = BigButton("道路限速上限", description="点击以 5 km/h 递增，130 后回到 30。\n限制用于计算的道路限速；最终目标还会叠加限速偏移，最高 130。")
     self.ceiling.set_click_callback(lambda: self.save("maximum", 30 if self.cfg["maximum"] >= 130 else self.cfg["maximum"]+5))
-    self.offset = BigButton("限速偏移", description="点击在 0 / +5 / +10 km/h 间切换。\n偏移最多 10 km/h。仅限制 OP 目标，原车设定可能不同。")
+    self.offset = BigButton("限速偏移", description="点击在 0 / +5 / +10 km/h 间切换。\n偏移最多 10 km/h。最终目标 = 道路限速（受道路限速上限约束）+ 偏移，最高 130。")
     self.offset.set_click_callback(
       lambda: self.save("offset", road.OFFSETS[(road.OFFSETS.index(self.cfg["offset"]) + 1) % len(road.OFFSETS)]
                         if self.cfg["offset"] in road.OFFSETS else 0)
@@ -61,7 +61,7 @@ class RoadSpeedLayout(NavScroller):
       self.stock_only,
       self.verify, self.offset, self.ceiling,
       toggle("ahead", "前方提前减速", "地图预告只用于降速。当前限速冲突或无法核实方向时不采用预告。"),
-      toggle("manual", "手动调速优先", "手动降速后暂停提速，仍按道路降速。自动模式上调至限速目标并确认后恢复。\n支持原车滚轮时，1.5 秒内反向滚动并收到双向反馈也可恢复。"),
+      toggle("manual", "手动调速优先", "手动调速后 C4 目标跟随原车设定（升/降均同步）并暂停自动提速；道路限速降低仍会跟随。\n自动模式上调至限速目标并确认后恢复；1.5 秒内反向滚动并收到双向反馈也可恢复。"),
       toggle("protect", "限速异常保护", "两来源冲突时禁止提速。\n过期数据始终剔除。"),
       self.sync, *self.info.values(),
     ])
@@ -129,7 +129,7 @@ class RoadSpeedLayout(NavScroller):
     self.action.set_value(road.STATES.get(state, "等待数据" if self.cfg["enabled"] else "已关闭"))
     reasons = {"plan_stale": "等待规划数据", "lower": "其他巡航限制", "braking": "减速中或数据无效",
                "sccVision": "视觉弯道", "sccMap": "地图弯道", "speedLimitAssist": "原有限速辅助",
-               "setpoint": "巡航设定较低", "maximum": "提速上限"}
+               "setpoint": "巡航设定较低", "maximum": "道路限速上限"}
     reason = data.get("reason")
     self.info["reason"].set_value(reasons.get(reason, road.STATES.get(reason, "--")))
     for key in ("target", "car", "map", "limit", "stock_kph", "set_kph", "plan_kph"):
