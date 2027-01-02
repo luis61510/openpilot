@@ -140,6 +140,69 @@ class TestRoadControl(unittest.TestCase):
     self.assertFalse(self.ctrl.policy.manual)
     self.assertFalse(self.ctrl.sync_fault)
 
+  def test_auto_gate_needs_feedback_for_new_road_target(self):
+    self.cfg.update(source=3, offset=10, maximum=120, mode=2, sync=True)
+
+    def drive(limit, speed, target):
+      queued = 0
+      for _ in range(1200):
+        tick = 63 if queued < 0 else queued
+        if queued:
+          speed += queued
+          queued = 0
+        cap, ticks = self.tick(limit, speed, tick)
+        if ticks:
+          self.assertIn(ticks, ([1], [63]))
+          queued = 1 if ticks == [1] else -1
+        if cap == target and speed == target and self.ctrl.pending is None:
+          return speed
+      self.fail(f"did not reach {target} from {speed}")
+
+    # OP engage: first step is sent without the planner following, then the
+    # acknowledgement enables the planner for the same target.
+    speed = 120
+    queued = 0
+    first_engage = None
+    for _ in range(1200):
+      tick = 63 if queued < 0 else queued
+      if queued:
+        speed += queued
+        queued = 0
+      cap, ticks = self.tick(120, speed, tick)
+      if ticks:
+        if first_engage is None:
+          first_engage = self.ctrl.automatic_setting
+        queued = 1 if ticks == [1] else -1
+      if cap == 130 and speed == 130 and self.ctrl.pending is None:
+        break
+    else:
+      self.fail("OP engage did not reach 130")
+    self.assertIsNotNone(first_engage)
+    self.assertFalse(first_engage)
+
+    drive(100, 130, 110)
+    # A higher road target must not reuse the old target's feedback until a
+    # wheel step for 130 is actually acknowledged.
+    speed = 110
+    queued = 0
+    first_up = None
+    for _ in range(1200):
+      tick = 63 if queued < 0 else queued
+      if queued:
+        speed += queued
+        queued = 0
+      cap, ticks = self.tick(120, speed, tick)
+      if ticks and first_up is None:
+        first_up = self.ctrl.automatic_setting
+      if ticks:
+        queued = 1 if ticks == [1] else -1
+      if cap == 130 and speed == 130 and self.ctrl.pending is None:
+        break
+    else:
+      self.fail("road limit increase did not reach 130")
+    self.assertIsNotNone(first_up)
+    self.assertFalse(first_up)
+
   def test_auto_sync_starts_below_30_and_follows_low_limits(self):
     self.cfg.update(source=3, offset=0, maximum=130, mode=2, sync=True)
     speed = 28

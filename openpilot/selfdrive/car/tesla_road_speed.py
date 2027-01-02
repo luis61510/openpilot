@@ -40,6 +40,12 @@ class RoadSpeed:
     self.blocked_count = None
     self.feedback_ns = 0
     self.feedback_status = "idle"
+    # Feedback is only valid for the target generation for which that wheel
+    # step was sent. A new road limit or a manual pause invalidates it.
+    self.auto_generation = 0
+    self.feedback_generation = -1
+    self.pending_generation = -1
+    self.last_target = None
     self.step_ns = 0
     self.step_direction = 0
     self.step_kph = 0
@@ -167,6 +173,7 @@ class RoadSpeed:
             self.policy.wheel_seen = max(self.policy.wheel_seen, self.can.tick_ns)
           self.policy.acknowledge_setting(expected, direction)
           self.feedback_ns = now
+          self.feedback_generation = self.pending_generation
           self.feedback_status = "recovered" if self.feedback_status == "partial" else "ok"
           self.step_state = "confirmed"
           self.pending = None
@@ -229,10 +236,19 @@ class RoadSpeed:
     # upward synchronization, including the neutral-wheel interval between
     # 1 km/h steps. Otherwise the lagging stock setpoint blocks the next step.
     # Only let the planner use the higher road target after the car has
-    # acknowledged an actual wheel step. A missing template or an unaccepted
-    # pulse must not make the planner accelerate on a target the stock cruise
-    # never received; that was the "rises briefly, then falls back" failure.
-    sync_confirmed = self.feedback_ns > 0 and road.recent(now, self.feedback_ns, 2.5)
+    # acknowledged a wheel step for the current target generation. A recent
+    # acknowledgement for an older target (or before a manual pause) must not
+    # let the planner accelerate on a target the stock cruise never received;
+    # that was the "rises briefly, then falls back" failure.
+    target = row["target"]
+    if target != self.last_target:
+      self.auto_generation += 1
+      self.last_target = target
+    if self.policy.manual:
+      self.feedback_ns = 0
+      self.feedback_generation = -1
+    sync_confirmed = (self.feedback_ns > 0 and road.recent(now, self.feedback_ns, 2.5)
+                      and self.feedback_generation == self.auto_generation)
     self.automatic_setting = (
       self.active and self.sync and self.panda_ready and not self.sync_fault and
       not self.policy.manual and sync_confirmed and row["target"] is not None and row["set_kph"] is not None and
@@ -299,6 +315,7 @@ class RoadSpeed:
     can.template = None
     self.last_tx = now
     self.pending = now, current, direction
+    self.pending_generation = self.auto_generation
     self.feedback_status = "pending"
     self.step_ns = now
     self.step_direction = direction
