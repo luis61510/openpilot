@@ -491,6 +491,29 @@ class TestTeslaLongitudinalSafety(TestTeslaSafetyBase):
   # Scheme A defaults to STOCK_OWNED passthrough until OP transmits active control frames
   FWD_BLACKLISTED_ADDRS: dict[int, list[int]] = {}
 
+  def test_speed_wheel_requires_off_or_sna_switches(self):
+    def wheel(tick=0, byte=0x55, bus=1):
+      return libsafety_py.make_CANPacket(0x3C2, bus, bytes([0x29, byte, 0, tick, 0, 0, 0, 0x80]))
+
+    def engage(speed=50):
+      self.assertTrue(self._rx(self._vehicle_moving_msg(10)))
+      self.assertTrue(self._rx(self.packer.make_can_msg_safety(
+        "DI_state", 0, {"DI_cruiseState": 2, "DI_speedUnits": 1, "DI_digitalSpeed": speed})))
+      self.assertTrue(self._tx(self._long_control_msg(50, acc_state=4)))
+
+    flags = TeslaSafetyFlagsSP.HAS_VEHICLE_BUS | TeslaSafetyFlagsSP.SPEED_WHEEL
+    self.safety.set_current_safety_param_sp(flags)
+    self.safety.set_safety_hooks(self.SAFETY_MODEL, self.SAFETY_PARAM)
+    self.safety.init_tests()
+    self.safety.set_current_safety_param_sp(flags)
+    engage()
+    # A real ON value (2) in any 2-bit switch field must prevent a synthetic scroll.
+    self.assertTrue(self._rx(wheel(0, 2)))
+    self.assertFalse(self._tx(wheel(1)))
+    # OFF=1, as sent by the car at rest, is neutral and allows the scroll.
+    self.assertTrue(self._rx(wheel()))
+    self.assertTrue(self._tx(wheel(1)))
+
   def test_speed_wheel_no_30kph_floor(self):
     def wheel(tick=0, byte=0x55, bus=1):
       return libsafety_py.make_CANPacket(0x3C2, bus, bytes([0x29, byte, 0, tick, 0, 0, 0, 0x80]))
