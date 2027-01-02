@@ -492,8 +492,8 @@ class TestTeslaLongitudinalSafety(TestTeslaSafetyBase):
   FWD_BLACKLISTED_ADDRS: dict[int, list[int]] = {}
 
   def test_speed_wheel_no_30kph_floor(self):
-    def wheel(tick=0, byte=0, bus=1):
-      return libsafety_py.make_CANPacket(0x3C2, bus, bytes([1, byte, 0, tick, 0, 0, 0, 0]))
+    def wheel(tick=0, byte=0x55, bus=1):
+      return libsafety_py.make_CANPacket(0x3C2, bus, bytes([0x29, byte, 0, tick, 0, 0, 0, 0x80]))
 
     def engage(speed):
       self.assertTrue(self._rx(self._vehicle_moving_msg(10)))
@@ -519,8 +519,8 @@ class TestTeslaLongitudinalSafety(TestTeslaSafetyBase):
     self.assertFalse(self._tx(wheel(1)))
 
   def test_speed_wheel_can_lower_below_30(self):
-    def wheel(tick=0, byte=0, bus=1):
-      return libsafety_py.make_CANPacket(0x3C2, bus, bytes([1, byte, 0, tick, 0, 0, 0, 0]))
+    def wheel(tick=0, byte=0x55, bus=1):
+      return libsafety_py.make_CANPacket(0x3C2, bus, bytes([0x29, byte, 0, tick, 0, 0, 0, 0x80]))
 
     def engage(speed):
       self.assertTrue(self._rx(self._vehicle_moving_msg(10)))
@@ -546,8 +546,8 @@ class TestTeslaLongitudinalSafety(TestTeslaSafetyBase):
     self.assertFalse(self._tx(wheel(63)))
 
   def test_speed_wheel_gates(self):
-    def wheel(tick=0, byte=0, bus=1):
-      return libsafety_py.make_CANPacket(0x3C2, bus, bytes([1, byte, 0, tick, 0, 0, 0, 0]))
+    def wheel(tick=0, byte=0x55, bus=1):
+      return libsafety_py.make_CANPacket(0x3C2, bus, bytes([0x29, byte, 0, tick, 0, 0, 0, 0x80]))
 
     def engage(speed=50):
       self.assertTrue(self._rx(self._vehicle_moving_msg(10)))
@@ -562,7 +562,7 @@ class TestTeslaLongitudinalSafety(TestTeslaSafetyBase):
     engage()
     self.assertFalse(self._tx(wheel(1)))
     self.assertTrue(self._rx(wheel()))
-    for msg in (wheel(0), wheel(2), wheel(1, 1), wheel(1, bus=0), wheel(65)):
+    for msg in (wheel(0), wheel(2), wheel(1, 2), wheel(1, bus=0), wheel(65)):
       self.assertFalse(self._tx(msg))
     self.assertTrue(self._tx(wheel(1)))
     self.assertTrue(self._rx(wheel()))

@@ -42,12 +42,28 @@ class TestRoadControl(unittest.TestCase):
     self.cs.cruiseState.speed = speed / 3.6
     self.ctrl.settings = self.cfg, {"ns": self.now, "token": confirm}, self.now
     frames = [(646, bytes([0, 32, speed if stock is None else stock, 1, 0, 0, 0, 0]), 0), (923, bytes([0, limit//5, 0, 0, 0, 0, 0, 0]), 2),
-              (962, bytes([1, 0, 0, tick, 0, 0, 0, 0]), 1)]
+              (962, bytes([0x29, 0x55, 0, tick, 0, 0, 0, 0x80]), 1)]
     sends = [(0x2B9, bytes([0, 64, 0, 0, 0, 0, 0, 0]), 0)] if control else []
     with patch("time.monotonic_ns", return_value=self.now):
       cap = self.ctrl.update([(self.now, frames)], self.cs, self.sm, lateral)
       self.ctrl.append_tick(sends, self.cs, self.cc)
     return cap, [d[3] for a, d, b in sends if a == 962 and b == 1]
+
+  def test_real_switch_pack_off_encoding_is_neutral(self):
+    neutral = bytes([0x29, 0x55, 0, 0, 0, 0, 0, 0x80])
+    self.assertTrue(road.neutral_switch_pack(neutral))
+    self.assertTrue(road.neutral_switch_pack(bytes([1, 0, 0, 0, 0, 0, 0, 0])))  # SNA fields
+    self.assertFalse(road.neutral_switch_pack(bytes([0x29, 0x56, 0, 0, 0, 0, 0, 0x80])))  # one switch ON
+    self.assertFalse(road.neutral_switch_pack(bytes([0x29, 0x57, 0, 0, 0, 0, 0, 0x80])))  # switch FAULT
+    self.assertFalse(road.neutral_switch_pack(bytes([0x29, 0x55, 0, 0, 1, 0, 0, 0x80])))  # window press
+    can = road.TeslaCAN()
+    frame = NS(src=1, address=0x3c2, dat=neutral)
+    can.observe(NS(can=(frame,), valid=True, logMonoTime=self.now))
+    self.assertEqual(can.template, neutral)
+    active = NS(src=1, address=0x3c2, dat=bytes([0x29, 0x56, 0, 0, 0, 0, 0, 0x80]))
+    self.now += 100_000_000
+    can.observe(NS(can=(active,), valid=True, logMonoTime=self.now))
+    self.assertIsNone(can.template)
 
   def test_status_without_chassis_speed(self):
     self.tick()
@@ -90,8 +106,6 @@ class TestRoadControl(unittest.TestCase):
           self.assertIn(ticks, ([1], [63]))
           queued = 1 if ticks == [1] else -1
           steps.append(queued)
-          if expected > speed:
-            self.assertTrue(self.ctrl.automatic_setting)
         if cap == expected and speed == expected and self.ctrl.pending is None:
           break
       else:
@@ -140,12 +154,14 @@ class TestRoadControl(unittest.TestCase):
       self.fail("did not send the first upward step below 30 km/h")
     self.assertEqual(self.ctrl.step_state, "pending")
     self.assertEqual(self.ctrl.step_kph, 29)
+    self.assertFalse(self.ctrl.automatic_setting)
     self.tick(40, 29, tick=1)
     row = self.ctrl.row
     self.assertEqual(row["step_direction"], 1)
     self.assertEqual(row["step_kph"], 29)
     self.assertEqual(row["step_state"], "confirmed")
     self.assertGreater(row["step_ns"], 0)
+    self.assertTrue(self.ctrl.automatic_setting)
 
   def test_maximum_clamps_offset_target(self):
     self.cfg.update(source=3, offset=10, maximum=55)

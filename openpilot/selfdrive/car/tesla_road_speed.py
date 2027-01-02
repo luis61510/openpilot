@@ -224,16 +224,21 @@ class RoadSpeed:
         reason = "manual"
       elif row["target"] > row["set_kph"]:
         reason = "braking" if not self._raise_allowed(cc) else "setpoint"
-      elif row["target"] == cfg["maximum"] and (row["effective_limit"] or 0) > cfg["maximum"]:
+      elif row["target"] == cfg["maximum"] and (row["limit"] or 0) + row.get("offset", 0) > cfg["maximum"]:
         reason = "maximum"
     # Keep the confirmed road target visible to the planner for the whole
     # upward synchronization, including the neutral-wheel interval between
     # 1 km/h steps. Otherwise the lagging stock setpoint blocks the next step.
+    # Only let the planner use the higher road target after the car has
+    # acknowledged an actual wheel step. A missing template or an unaccepted
+    # pulse must not make the planner accelerate on a target the stock cruise
+    # never received; that was the "rises briefly, then falls back" failure.
+    sync_confirmed = self.feedback_ns > 0 and road.recent(now, self.feedback_ns, 2.5)
     self.automatic_setting = (
       self.active and self.sync and self.panda_ready and not self.sync_fault and
-      not self.policy.manual and row["target"] is not None and row["set_kph"] is not None and
+      not self.policy.manual and sync_confirmed and row["target"] is not None and row["set_kph"] is not None and
       row["target"] > row["set_kph"] and sync_state in ("ready", "pending", "neutral")
-    ) or (self.active and not self.policy.manual and self.pending is not None)
+    )
     step_recent = road.recent(now, self.step_ns, 1.5)
     self.row = dict(row, correction=bool(correction), cfg=cfg, sync_state=sync_state, planner_limit=self.planner_limit, feedback_status=self.feedback_status,
                     stock_kph=stock, plan_kph=self.plan_target, reason=reason,

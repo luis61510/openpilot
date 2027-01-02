@@ -136,8 +136,12 @@ static void tesla_observe_wheel(const CANPacket_t *msg) {
   if (msg_matches(msg, 0x3C2U, 1U, 8U) && safety_setup.tesla_has_vehicle_bus &&
       safety_setup.tesla_longitudinal && GET_FLAG(safety_setup.current_safety_param_sp, 1024U) && ((msg->data[0] & 3U) == 1U)) {
     // Only a neutral switch pack, including left wheel and window buttons.
-    safety.tesla_wheel_ready = ((msg->data[0] & 0x78U) == 0U) && (msg->data[1] == 0U) &&
-                               ((msg->data[2] & 63U) == 0U) && ((msg->data[3] & 63U) == 0U) &&
+    // The 2-bit switches are OFF=1 when not pressed; SNA=0 is also neutral.
+    // Requiring zero here broke on real frames such as 29 55 00 00 00 00 00 80.
+    const bool switches_off = (((msg->data[0] >> 3) & 3U) <= 1U) && (((msg->data[0] >> 5) & 3U) <= 1U) &&
+                              (((msg->data[1] >> 0) & 3U) <= 1U) && (((msg->data[1] >> 2) & 3U) <= 1U) &&
+                              (((msg->data[1] >> 4) & 3U) <= 1U) && (((msg->data[1] >> 6) & 3U) <= 1U);
+    safety.tesla_wheel_ready = switches_off && ((msg->data[2] & 63U) == 0U) && ((msg->data[3] & 63U) == 0U) &&
                                ((msg->data[4] & 15U) == 0U);
     for (int i = 0; i < 8; i++) {
       safety.tesla_wheel_data[i] = msg->data[i];

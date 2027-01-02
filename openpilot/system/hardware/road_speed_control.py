@@ -119,6 +119,19 @@ def limit(kph):
   return round(kph) if math.isfinite(kph) and 5 <= kph <= 150 else None
 
 
+def neutral_switch_pack(data):
+  """OFF(1) and SNA(0) are neutral; ON(2), FAULT(3), scrolls and window presses are not.
+
+  Tesla encodes the steering-wheel switches in 2-bit fields. Real neutral frames
+  seen on the car carry OFF=1 in those fields (for example 29 55 00 00 00 00 00 80),
+  not zero. Treating only all-zero as neutral made the wheel-sync path unable to
+  learn a template and the panda safety reject every synthetic scroll.
+  """
+  return (all(((data[0] >> shift) & 3) <= 1 for shift in (3, 5)) and
+          all(((data[1] >> shift) & 3) <= 1 for shift in (0, 2, 4, 6)) and
+          (data[2] & 63) == 0 and (data[3] & 63) == 0 and (data[4] & 15) == 0)
+
+
 class TeslaCAN:
   """tesla_model3_party.dbc DI_state and DAS_status."""
   def __init__(self):
@@ -138,7 +151,7 @@ class TeslaCAN:
     self.wheel_ns = stamp
     d = frame.dat
     ticks = d[3] & 63
-    self.template = None if (d[0] & 0x78 or d[1] or d[2] & 63 or ticks or d[4] & 15) else bytes(d)
+    self.template = bytes(d) if neutral_switch_pack(d) else None
     if ticks:
       self.last_scroll_ns = stamp
     if not ticks:

@@ -177,7 +177,7 @@ class TestSpeedPolicy(unittest.TestCase):
     can = r.TeslaCAN()
     def scroll(tick, cluster, bus=1):
       stamp = self.now + 200_000_000
-      frame = NS(src=bus, address=0x3c2, dat=bytes([1, 0, 0, tick & 63, 0, 0, 0, 0]))
+      frame = NS(src=bus, address=0x3c2, dat=bytes([0x29, 0x55, 0, tick & 63, 0, 0, 0, 0x80]))
       can.observe(NS(logMonoTime=stamp, can=[frame], valid=True))
       return self.tick(setting=cluster, wheel=self.target.observe_wheel(stamp, can, cluster))
     scroll(0, 50)
